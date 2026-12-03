@@ -847,7 +847,7 @@ function ProfileForm({ className }: React.ComponentProps<"form">) {
     {
       name: "Nested Drawers",
       description:
-        "Base UI handles nesting automatically. Use Drawer directly — inner drawers stack and scale behind the frontmost one.",
+        'Base UI handles nesting automatically. Use height="fixed" for a stable picker and height="child" for its nested drawer. Both adjust to the on-screen keyboard.',
       code: `import { Button } from "@/components/ui/button"
 import {
   Drawer,
@@ -867,7 +867,7 @@ export function NestedDrawerDemo() {
       <DrawerTrigger render={<Button variant="outline" />}>
         Open Drawer
       </DrawerTrigger>
-      <DrawerContent size="md">
+      <DrawerContent size="md" height="fixed">
         <DrawerHeader>
           <DrawerTitle>Nested Drawers</DrawerTitle>
           <DrawerDescription>
@@ -906,7 +906,7 @@ export function NestedDrawerDemo() {
             <DrawerTrigger render={<Button className="mt-4 w-full" />}>
               Open Second Drawer
             </DrawerTrigger>
-            <DrawerContent size="md">
+            <DrawerContent size="md" height="child">
               <DrawerHeader>
                 <DrawerTitle>This drawer is nested.</DrawerTitle>
                 <DrawerDescription>
@@ -942,7 +942,7 @@ export function NestedDrawerDemo() {
           ),
           React.createElement(
             DrawerContent,
-            { size: "md" },
+            { size: "md", height: "fixed" },
             React.createElement(
               DrawerHeader,
               {},
@@ -1009,7 +1009,7 @@ export function NestedDrawerDemo() {
                 ),
                 React.createElement(
                   DrawerContent,
-                  { size: "md" },
+                  { size: "md", height: "child" },
                   React.createElement(
                     DrawerHeader,
                     {},
@@ -1522,6 +1522,26 @@ export function DrawerSnapPointsDemo() {
     },
   ],
   props: [
+    {
+      name: "height",
+      type: '"auto" | "fixed" | "child"',
+      description:
+        "DrawerContent height for vertical drawers. Fixed uses 80dvh capped at 36rem; child uses 70dvh capped at 32rem. Both grow into the keyboard inset within the safe viewport.",
+      default: '"auto"',
+    },
+    {
+      name: "repositionInputs",
+      type: "boolean",
+      description:
+        "Enable keyboard-aware focus and scrolling. Bottom drawers reserve keyboard space inside the surface so the bottom edge stays anchored.",
+      default: "true",
+    },
+    {
+      name: "initialFocus",
+      type: "DrawerPrimitive.Popup.Props['initialFocus']",
+      description:
+        "Override DrawerContent opening focus. By default, data-autofocus fields, command inputs, and combobox inputs focus on mount so iOS can open the keyboard. Use false to disable opening focus.",
+    },
     {
       name: "swipeDirection",
       type: '"up" | "right" | "down" | "left"',
