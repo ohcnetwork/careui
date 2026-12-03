@@ -1,0 +1,346 @@
+https://claude.ai/artifact/E19XkaMruGtWeTZ95HAm4C?sk=mMMe9ZJvn5ETqqpnfcJgKg
+
+<pasted_content id="9702">
+# Build the **Diagnosis** template for CareUI
+ 
+You're working in the CareUI repository (the library behind careui.ohc.network). Add a new template, **Diagnosis**, next to the existing **Medication Request** template. It's an editable grid of a patient's diagnoses for one encounter. On desktop it's a keyboard-first data table. On mobile it's a list with built-in search, a full-height card for the diagnosis being edited, and bottom drawers for each choice.
+ 
+Build it **only from existing CareUI components and tokens**. Don't add new dependencies, hand-rolled popovers, raw hex colours or one-off CSS when a component or token already exists. If you truly need a primitive that's missing, stop and tell me rather than inventing one.
+ 
+---
+ 
+## 0. Before you write code
+ 
+1. Read `src/components/templates/medication-request.tsx` end to end, and its docs/demo page entry. **Diagnosis must feel like the same product**: same card header, same Data Table grid, same row-focus treatment, same note row, same "Add another …" combobox with a keyboard hint, same "… history" button.
+2. Find how templates are registered for the docs site (sidebar entry, route/hash such as `#template-medication-request`, demo page, source path shown under the title). Register Diagnosis the same way, as `#template-diagnosis`, source `src/components/templates/diagnosis.tsx`.
+3. Check the exact export names and props of every component listed in §3 in this repo. Use what exists, and don't guess APIs.
+4. Find the repo's responsive hook (for example `useIsMobile` / `use-mobile` used by Sidebar). Use it to switch between the desktop and mobile layouts. If there isn't one, use a small `matchMedia` hook at the same breakpoint Sidebar uses.
+ 
+## 1. Files to produce
+ 
+- `src/components/templates/diagnosis.tsx`: the template, the exported `Diagnosis` component and its types.
+- Sub-components in the same file, or in `src/components/templates/diagnosis/` if the file grows past ~600 lines: `DiagnosisTable` (desktop), `DiagnosisMobile`, `DiagnosisSearch`, `StatusPicker`, `EndDateStep`, `OnsetPicker`, `BodySitePicker`, `DiagnosisHistory`.
+- Demo/docs page entry with realistic sample data (§8), following the Medication Request docs page.
+- Tests only if the repo already has tests for templates. Match their style.
+ 
+## 2. Data model (aligned with FHIR R4/R5 `Condition`)
+ 
+```ts
+type ClinicalStatus = "active" | "recurrence" | "relapse" | "inactive" | "remission" | "resolved";
+type VerificationStatus = "unconfirmed" | "provisional" | "differential" | "confirmed" | "refuted" | "entered-in-error";
+type Severity = "mild" | "moderate" | "severe";
+ 
+interface Coding { system?: string; code: string; display: string }   // e.g. ICD-10 / SNOMED
+ 
+interface DiagnosisEntry {
+  id: string;
+  code: Coding;                     // Condition.code
+  existing: boolean;                // carried over from an earlier encounter
+  onsetDate: string;                // ISO date, Condition.onsetDateTime
+  clinicalStatus?: ClinicalStatus;  // must be absent when verification = entered-in-error
+  abatementDate?: string;           // Condition.abatementDateTime; required when status is inactive/remission/resolved
+  severity?: Severity;
+  verificationStatus: VerificationStatus;
+  bodySites: Coding[];              // Condition.bodySite 0..*
+  note?: string;                    // Condition.note
+}
+ 
+interface DiagnosisProps {
+  value: DiagnosisEntry[];
+  onChange: (next: DiagnosisEntry[]) => void;
+  onSave?: (entries: DiagnosisEntry[]) => void | Promise<void>; // mobile primary action; desktop if the host page needs it
+  searchDiagnoses: (query: string) => Promise<Coding[]> | Coding[];
+  favourites?: Coding[];
+  recent?: Coding[];
+  history?: Array<DiagnosisEntry & { encounterLabel: string }>;  // past diagnoses for this patient
+  bodySiteOptions: Coding[];
+  defaultVerification?: VerificationStatus;  // default "confirmed"
+  required?: boolean;                        // shows the red * and blocks save when empty
+}
+```
+ 
+The component is **controlled**. Keep only UI state inside it (focused row, which drawer is open, search text).
+ 
+### Option sets (labels and one-line meanings shown in pickers)
+ 
+| Group | Value | Label | Meaning |
+|---|---|---|---|
+| Status · Ongoing | active | Active | Present and currently being managed |
+| | recurrence | Recurrence | Came back after it had resolved |
+| | relapse | Relapse | Came back after a period of remission |
+| Status · Ended (asks for end date) | inactive | Inactive | Not present now, but may come back |
+| | remission | Remission | Signs and symptoms gone, may return |
+| | resolved | Resolved | Fully resolved, not expected to return |
+| Severity | mild / moderate / severe | Mild / Moderate / Severe | Optional, can be cleared |
+| Verification | unconfirmed | Unconfirmed | Not enough evidence yet |
+| | provisional | Provisional | Working diagnosis, tentative |
+| | differential | Differential | One of several being considered |
+| | confirmed | Confirmed | Enough evidence to be sure (default for new) |
+| | refuted | Refuted | Ruled out by evidence |
+| | entered-in-error | Entered in error | Recorded by mistake (destructive styling, after a separator) |
+ 
+Give each status a colour **from CareUI tokens** (primary for Active, warning or orange for Recurrence, destructive for Relapse, muted for Inactive, info or sky for Remission, strong neutral for Resolved). Don't use raw hex.
+ 
+### Rules
+ 
+- **Ended status → end date.** Choosing Inactive, Remission or Resolved asks for the end date immediately. The label follows the status: "Resolved on" / "In remission since" / "Inactive since".
+  - Presets: Today (pre-selected, so Enter accepts it), Yesterday, 3 days ago, 1 week ago, 2 weeks ago, 1 month ago, 3 months ago, plus a typed date. Show the resulting duration next to each preset ("Lasted 5 days").
+  - Hide presets earlier than the onset date. Block dates before onset or in the future, and say why.
+  - Show the result under the status as "on 3 Dec · 5 days". It's tappable to change the date.
+  - Switching back to an ongoing status hides the end date but keeps it in memory, in case it was a mis-click.
+- **Entered in error.** Strike through the name. Disable and clear Status and Severity (FHIR forbids clinicalStatus on such a record).
+- **Existing diagnoses.** Onset date is read-only, shown with a lock and the tooltip "Recorded in an earlier encounter". The row menu offers *Mark as entered in error* and *Remove from this encounter*.
+- **New diagnoses.** onset = today, status = Active, verification = `defaultVerification`, no severity.
+- **No duplicates.** Picking a code that's already listed opens or focuses the existing entry instead of adding another.
+- **Adding from history** copies its onset (locked), status and end date, with `existing: true`.
+- **Remove** is undoable for about 6 seconds through a Sonner toast with an **Undo** action (also ⌘Z / Ctrl+Z on desktop). No confirm dialog.
+ 
+## 3. Component mapping
+ 
+| Need | CareUI component |
+|---|---|
+| Section shell, title with required *, count, actions | `Card` (same header layout as Medication Request), `Button` (outline) for "Diagnosis history" |
+| Desktop grid | `Data Table` / `Table`, exactly as Medication Request uses it |
+| Status, Severity, Verification (desktop) | `Select` (or `Combobox` if that's what Medication Request uses for its dropdowns), with option descriptions and status colour markers |
+| Onset date and end date | `Popover` + `Command` list of presets + `Date Picker` / `Calendar` for "Other date" |
+| Body site | `Combobox` (multi) or `Tag Selector`; summary in the cell: first site + "+N" |
+| Row actions (⋯) | `Dropdown Menu` (desktop), `Drawer` (mobile) |
+| "Add another diagnosis" | `Combobox` / `Command` inside `Input Group`, with `Kbd` hint ⌘⇧D, groups via `Command` groups |
+| Diagnosis history | `Sheet` (desktop), `Drawer` (mobile) |
+| Mobile pickers | `Drawer` containing `Radio Group` / `Item` rows (big touch targets, one-line meaning under each label) |
+| Mobile severity | `Toggle Group` (single, deselectable) |
+| Mobile list rows | `Item` (or `Card` rows) in one grouped container with `Separator` |
+| Notes | `Textarea` |
+| Empty state | `Empty` |
+| Labels and errors | `Field`, `Label` |
+| Undo, saved | `Sonner` |
+| Badges such as "Existing" and "Entered in error" | `Badge` |
+ 
+## 4. Desktop behaviour (≥ the repo's mobile breakpoint)
+ 
+**Columns:** Sl. · Diagnosis · Onset date · Status · Severity · Verification · Body site · (⋯).
+ 
+- **Same grid as Medication Request.** "Sl." and "Diagnosis" span the full row height (rowspan). The fields sit on the first line, and the **note row sits under the fields only**, spanning from Onset to ⋯.
+- **Diagnosis cell:** the name in semibold (wraps, never truncated) and the code as the subtitle, the way Medication Request shows strength.
+- **Row focus:** when focus enters any control in a row, the row gets the primary outline and a soft primary background, and its note `Textarea` ("Add note") appears. Other rows show `Note: …` as read-only text only if they have a note; otherwise there is no second line.
+- **Ended status:** shows a small "on 3 Dec · 5 days" link button under the Status select. Clicking it reopens the end-date picker.
+- **No horizontal scroll at any width.** Use `table-layout: fixed` with proportional column widths. The name wraps, select values truncate with ellipsis, and leading icons are hidden in tight space.
+- **Below ~1150px container width**, switch to a stacked layout. Each diagnosis becomes a bordered block: name on top, fields in an auto-fit grid with small labels, note at the bottom, ⋯ in the top-right corner. Behaviour is unchanged.
+- **Add another diagnosis:** a combobox at the bottom of the card.
+  - With an empty query it shows Favourites and Recently used.
+  - It searches by name or code start, highlighting the match.
+  - Already-added items show "Already added", and Enter on one focuses that row.
+  - **Enter** adds the diagnosis and moves focus to the new row's Onset. **⇧Enter** adds it and keeps focus in search for rapid entry.
+ 
+### Keyboard (desktop)
+ 
+| Keys | Action |
+|---|---|
+| ⌘⇧D / Ctrl⇧D, or `/` when not typing | Focus "Add another diagnosis" |
+| Tab / ⇧Tab | Next / previous field in reading order: Onset → Status → Severity → Verification → Body site → ⋯ → Note |
+| ⌥↑ / ⌥↓ | Same column in the previous / next row |
+| ↓, Enter or Space on a closed select | Open it. Inside: ↑↓, Home/End, Enter, Esc returns focus to the trigger |
+| A letter on a closed Status / Severity / Verification select | Pick the next option starting with that letter without opening (R cycles Recurrence → Relapse → Remission → Resolved) |
+| ⌥⌫ | Remove the row (undoable) |
+| ⌘Z / Ctrl+Z (not typing) | Undo remove |
+| Esc | Close the open popover; otherwise leave the row |
+ 
+Every control is a real `button` / `input` / `textarea`. Pickers follow the ARIA listbox/menu patterns via the CareUI components. Announce changes ("Status Resolved, resolved on 3 Dec 2026, lasted 1 day") through a polite live region or the components' built-in announcements.
+ 
+## 5. Mobile behaviour (< breakpoint)
+ 
+The aim is **diagnosis entry with the fewest taps and no back-and-forth navigation**.
+ 
+### 5.1 Screen
+- **Header:** back chevron (to the Encounter), title "Diagnosis *", subtitle with the count and state ("4 diagnoses · not saved" / "fix 1 end date"), and a **Save** primary `Button` on the right. Save is the **only primary action**. It's disabled with a reason when the list is empty or an end date is before onset. While saving it shows a spinner and then calls `onSave` (the host navigates to Encounter overview, which is out of scope).
+- **List:** one grouped container with separators. **Text only: no icons, status dots, chips or ⋯ in list rows.** Each row:
+  1. Row number in a muted left column (so names align) · **name** (16px semibold, up to 2 lines) · **status** on the right in its token colour, with the end date in small muted text under it when ended. "Entered in error" appears in destructive colour, and the name is struck through.
+  2. "Moderate severity · Confirmed" in muted 14px.
+  3. Code (mono, small) · body sites · the word **Note** if a note exists. Never show the note text in the list.
+  - Generous padding (about 16px vertical), dividers inset to the text column, and the whole row is one tap target that opens the card (§5.3).
+- **"Add another diagnosis"** is pinned to the bottom of the list screen (sticky footer), always visible.
+ 
+### 5.2 Built-in search
+- Focusing the pinned field turns the content area into results **in place**, using the same input element so the keyboard never drops. A **Cancel** text button appears.
+- With an empty query, the groups are **Past diagnoses for this patient** (from `history`, showing status and "since …"), **Favourites** and **Recently used**, excluding anything already listed or duplicated across groups.
+- As you type, it matches name or code and highlights the match. Each result has a "+" affordance, or "In list".
+- Tapping a result, or Enter for the top one, adds it and **immediately opens it as the focused card** (§5.3). Picking an "In list" item opens that existing card.
+ 
+### 5.3 Focused diagnosis card (full-height sheet)
+- A sheet covering the content area under the header (grab handle, rounded top), animated up.
+- **Top bar:** "‹ All diagnoses" (returns to the list, scrolls to and briefly highlights that row) · "2 of 4" · ↑ ↓ to step through diagnoses · ⋯ (*Remove diagnosis*, plus *Mark as entered in error* for existing ones). Swiping the sheet down also returns to the list.
+- **Body:** name (19px bold), code, "Existing" / "Entered in error" `Badge`s, then setting rows (label on the left, value on the right):
+  - **Onset:** value with relative time ("Today", "3 days ago"); locked for existing diagnoses.
+  - **Status:** opens the Status drawer. When ended, shows "On 3 Dec · lasted 5 days".
+  - **Severity:** an inline `Toggle Group` (Mild · Moderate · Severe), one tap, tap again to clear.
+  - **Verification:** opens a drawer.
+  - **Body site:** opens a drawer.
+  - **Note:** inline `Textarea`.
+- **"Add another diagnosis" is pinned at the bottom of the card.** Using it opens the same in-place search over the card. Picking a result adds it and swaps the card to the new diagnosis (short slide or fade), with no detour to the list.
+ 
+### 5.4 Drawers (`Drawer`) instead of popovers
+- **Status:** grouped list (Ongoing / "Ended — next you'll pick the date") with meanings. Tapping saves and closes. Tapping an ended status **moves the same drawer to step 2**, "Resolved on?", with Back. That step shows the presets with durations (Today pre-selected) and "Other date" via `Date Picker`. Closing at step 2 cancels: the status only changes once a date is chosen. If the diagnosis has already ended, the Status drawer starts with a "Change resolved date" row.
+- **Onset:** presets (Today … 1 year ago) and "Other date".
+- **Verification:** list. Entered in error sits after a separator, in destructive styling.
+- **Body site:** tall drawer with search at the top and checkbox rows. Selected sites float to the top. Footer: "Done · 2 selected".
+- **Row actions:** *Remove diagnosis* (destructive, with a one-line explanation), and *Mark as entered in error* for existing ones.
+- **History:** tall drawer. Each past diagnosis has an **Add** button, and listed ones show "In list".
+- All drawers close by swipe-down, scrim tap or Esc. They trap focus and return it to the row that opened them. Targets are at least 44px and inputs are 16px (prevents iOS zoom).
+ 
+## 6. Accessibility checklist
+- Real buttons and inputs only. Icon-only buttons have `aria-label`s. Severity is a radio group with arrow-key support.
+- Desktop rows and mobile list rows have accessible names that include the status and "has a note".
+- Focus is always visible (CareUI ring token) and never lost after re-renders, adds or removes (restore it to the equivalent control).
+- Colour is never the only signal: status is always written as text.
+- `prefers-reduced-motion` disables the slide and flash animations.
+- Text contrast is at least 4.5:1 in light and dark themes. Check both themes on the docs page.
+ 
+## 7. Validation and states
+- **Empty:** `Empty` component, "No diagnoses yet. Search to add one", with the required hint.
+- **End date before onset:** the row shows an error ("End date is before onset (2 Dec 2026)"), and Save is disabled with the count of problems.
+- **Entered in error:** status and severity are cleared and locked.
+- Search with no matches shows "No matches. Try another name or ICD-10 code."
+ 
+## 8. Demo data for the docs page
+- *Adenosine deaminase 2 deficiency* (D81.32): existing, onset 2 Dec 2026, Recurrence, Moderate, Confirmed.
+- *Chronic nontraumatic intracranial subdural hematoma* (I62.03): new, onset today, Active, Moderate, Confirmed, body site Brain, note "CT head shows 8 mm left fronto-parietal collection; neurosurgery review requested."
+- Search catalogue of about 20 common ICD-10 diagnoses (E11.9, I10, J20.9, J18.9, N39.0, A90, D50.9, A09, G43.909, R50.9, J45.909, E03.9, J02.9, L03.119, M17.9, N18.30, M54.5, J30.9).
+- History: hypertension (I10, active since 2024), dengue fever (A90, resolved Aug 2025), iron-deficiency anaemia (D50.9, remission).
+- Body sites: a SNOMED-style list (Head, Neck, Brain, Chest, Heart, Left/Right lung, Abdomen, Liver, Left/Right kidney, Back, Left/Right arm, hand, leg, knee, foot, Skin, Whole body).
+- The docs page should show the desktop table and a **mobile preview** (the same component inside a ~390px frame, or a note that it switches below the breakpoint).
+ 
+## 9. Acceptance criteria
+- [ ] Desktop matches Medication Request's structure: rowspan Sl./Diagnosis, note row under the fields, the same row-focus outline, the same add-combobox styling and keyboard hint.
+- [ ] No horizontal scroll at 1440, 1280, 1160, 1024, 768 or 390px.
+- [ ] Choosing Resolved, Remission or Inactive always asks for an end date, with Today pre-selected, durations shown, and pre-onset or future dates blocked.
+- [ ] Every keyboard shortcut in §4 works. Focus is restored after every popover or drawer closes.
+- [ ] Mobile: search in place → tap → full-height card → add another from the card's bottom search, without visiting the list.
+- [ ] Mobile list rows contain no icons, show status on the right, and hint at notes without the note text.
+- [ ] Save is the only primary action on mobile, and is disabled with a visible reason when invalid.
+- [ ] Remove is undoable through Sonner. Duplicates are impossible. History adds carry their locked onset.
+- [ ] Only existing CareUI components and tokens are used, and `pnpm lint` / `pnpm build` (or the repo's equivalents) pass.
+- [ ] The template is registered in the docs sidebar as **Diagnosis** under Templates, at `#template-diagnosis`.
+ 
+## 10. Reference prototypes (behaviour only; build with CareUI, don't copy their markup)
+- Desktop table: https://claude.ai/artifact/MczHbEn9a6nsq8B7rFPqet
+- Mobile (search-first, full-height card, drawers): https://claude.ai/artifact/E19XkaMruGtWeTZ95HAm4C
+ 
+## 11. Open decisions (ask me before deciding)
+- Body site laterality: keep laterality inside the site code ("Left knee"), or add a Left · Right · Both toggle for paired sites?
+- Default verification for new diagnoses: Confirmed (current) or Provisional?
+- Should desktop also have an explicit Save, or does the host page own saving?
+ 
+When you finish, reply with the files you changed, screenshots of desktop (focused row, ended status, stacked layout) and mobile (list, search, focused card, status drawer step 2), and any place where you had to deviate from this spec and why.
+</pasted_content id="9702">
+
+---
+
+what do you think on moving the status coloumn ahead of the onset date. so when user chnges to ended dstatus, we can use the same picker on onset to set the end date. also need to update the Onset date tile needs better suitable one. think and implement
+
+---
+
+yes make the header say onset to end for screen readers.
+also just like the medication request interaction, whenever i click any interactive driopdown it needs to be triggered, now it needs multiple click needs to make it trigger from a dufferent row, also the focus also should be optimised appropriately,  fix the spacing on the add diagnosis spacing especially on the kbd side
+
+---
+
+also look at the table in small desktop, it ofdlly aligned, needs better alignment at least equally like 2 column 2 column and full note. and why the existing badge on bottom? also from where do you get the Snomed code? its not required
+
+---
+
+just like the medcation search from medication request, the search diagnosis also need the similar list popover. needs favorite marking.
+
+---
+
+why the body site put on last, on a real world scnario that will be the chance that doctor has a chance to slect , verything else can be default right?
+
+---
+
+Decision for you: Medication Request stars the highlighted item with Shift+Enter, but your Diagnosis spec already uses Shift+Enter for "add and keep searching". I kept the spec and used ⌥F / Alt+F to star, shown in the popover's footer. If you'd rather match Medication Request exactly, "add and keep searching" needs another key.
+
+dont use the Shift enter fro star amrking, need some other short key, and need to keep it intact everywhre consistantly.
+
+---
+
+is it better to open thye body site immediately after adding, whivhmight make it fastr?
+also the klocked onset picker tooltip flicker. and aso do we need a input style if its locked? only it need to be accesible if the stats changes to ended?
+
+---
+
+needs an actual body site list, here is an sample.
+
+---
+
+for te selector, we need a common pattern, why the selected hint and clear button on top? can we add a done button at the footer and clear byutton and hint selected on the sticky footer, just like how you have done in Care_fe. also need to update the focus ring as care_fe do
+
+---
+
+for the status, the indicator should be outlined, not solid
+
+---
+
+us ethe actual indicator compoennt
+
+---
+
+and dont use any custom values , should be variants and tokens
+
+---
+
+when selecting multiple form the body site, its better to move that to top to the slected group
+
+---
+
+why some of the dropdowns alighned center, it should keep algned, if have space, align left, or last onbe, align right , it should be space aware. right?
+
+---
+
+in mobile, intercatability and usabilty, which is better to use drawer or sheet? based on baseUi and as a design engineer
+
+---
+
+See that the header is visbile even when the drawer opens, why its like thta, the drawerblanket is not visible?
+
+---
+
+the status on the drawer on mobile, should have indicator as in the desktop version?
+
+---
+
+the seveierity shoudl use the radio group button. style. Grid Layout style.
+
+---
+
+seveierity has no option like no-set
+
+---
+
+broken radio group. why?
+
+---
+
+why cant we fit it in the same row, the raidio graoup
+
+---
+
+why repeat dates, needs proper date picker. also the other days should appear on the same by replacing the onset dates, on teh same drawe, see teh carefe 's date range picker, with needs changes use it here.
+
+---
+
+when need to type the note,which is not visible on the screen when appearing the keyboard. as the add another diagnoses is stuikcy and see teh actual interaction
+
+---
+
+Onset →to end need t be use better arrow here/
+
+---
+
+see there is so much space when we scroll down when keyboard appears, is that becaue the code fix done for ios. and still the note is not coming into view when i focus it.
+
+---
+
+could you fix it in a proper way, that the drawwer hada background visible broken like in ios, with bottom address bar, if it doesa complex solution , if adding a background color for the drawer would solve do it or any other css soultion, drawer aseui should work for everywhere smoothly, even when keyboard appears
+
+---
+
+i meant why do you hide the add another diagnoses whe focus on note and also see the unwanted space. fix it. need it normal
