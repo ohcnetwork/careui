@@ -65,7 +65,8 @@ function SelectContent({
   children,
   side = "bottom",
   sideOffset = 4,
-  align = "center",
+  // Start-aligned like Combobox and DropdownMenu; flips to end when there's no room.
+  align = "start",
   alignOffset = 0,
   alignItemWithTrigger = true,
   ...props
