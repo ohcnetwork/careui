@@ -1,0 +1,367 @@
+<pasted_content id="2fee">
+# Prompt: Collect Specimen template for CareUI
+
+Copy everything below the line into the agent that will build it.
+
+---
+
+## Goal
+
+Add a **Collect Specimen** template page to the CareUI library. It shows the full flow a lab collector uses at a collection counter in CARE:
+
+1. The **Service Requests** list, one row per service request, grouped by patient.
+2. A **Collect specimens** sheet that opens from that list. The collector scans pre-printed QR labels (the main action), or prints QR labels at the counter (secondary), records quantity and collection details, and marks the specimens collected.
+
+This is a reference template that teams copy from, like the existing Medication Request and Dental Chart templates. It uses mock data only, with no API calls.
+
+## Where it goes
+
+- Create `src/components/templates/collect-specimen.tsx` and export `CollectSpecimenTemplate` from it.
+- Register it in `src/components/templates/registry.tsx` by adding an entry to `TEMPLATES`:
+  - `id: "template-collect-specimen"`
+  - `title: "Collect Specimen"`
+  - `description: "Service requests grouped by patient, and a scan-first sheet for collecting, labelling and recording every specimen for a patient in one pass."`
+  - `source: "src/components/templates/collect-specimen.tsx"`
+- Nothing else needs wiring. The sidebar, search and routing already read `TEMPLATES`.
+- Follow the structure of `src/components/templates/medication-request.tsx`: typed mock data at the top, small sub-components, then the exported template function at the bottom.
+
+## Hard rules
+
+1. **CareUI components only.** Import UI from `@/components/ui/*`. Do not add new UI primitives, and do not use another component library. Icons come from `lucide-react` only.
+2. **No custom values.** Use only Tailwind's default scale and the CareUI tokens defined in `src/index.css`.
+   - **Allowed:** `bg-background`, `bg-card`, `bg-soft-background`, `bg-muted-background`, `text-foreground`, `text-soft-foreground`, `text-muted-foreground`, `border-border`, `border-strong-border`, `bg-primary`, `text-primary`, the `primary-50…950` scale, the Tailwind palette (`violet-400`, `sky-300`…), and the spacing, size and radius scales.
+   - **Not allowed:** arbitrary values such as `w-[123px]`, `bg-[#hex]`, `text-[13px]` or `grid-cols-[…]`, inline `style={{…}}`, hex/rgb/hsl/oklch literals, and new CSS variables or CSS files.
+   - If a layout needs fixed column widths, use the CareUI `Table` / `DataTable` column sizing, or the Tailwind scale (`w-40`, `basis-56`), not arbitrary values.
+3. **Component variants, not hand-made styling.**
+   - Status, priority and cap colours use `Badge` variants (`success`, `warning`, `destructive`, `info`, `neutral`, `sky`, `amber`, `violet`, `red`, `green`, `pink`, `blue`…).
+   - Actions use `Button` variants and sizes (`default`, `secondary`, `outline`, `ghost`, `link`; `xs`, `sm`, `lg`, `icon-sm`).
+4. **No custom SVG drawings.** Show the container type as a `lucide-react` icon plus a cap-colour `Badge` (mapping below). Bespoke container illustrations are out of scope.
+5. **Light and dark themes must both work** through tokens only. Do not write `dark:` overrides with literal colours.
+6. **Every visible string is real collector wording:** sentence case, no lorem ipsum.
+
+## CareUI components to use
+
+| Need | Component |
+|---|---|
+| List of requests, grouped by patient | `Table` primitives (`Table`, `TableHeader`, `TableRow`, `TableHead`, `TableBody`, `TableCell`), or `DataTable` if its grouping and `renderExpandedRow` fit cleanly |
+| List tabs (Active, On Hold, Completed, Draft, More) | `Tabs`, `TabsList variant="line"`, `TabsTrigger` |
+| Search | `InputGroup`, `InputGroupAddon`, `InputGroupInput` |
+| Filters | `Filters` from `@/components/ui/filters` (category, priority, location, date) |
+| Row, group and Select all checkboxes | `Checkbox` |
+| Status, priority, duplicate, flags, cap colours | `Badge` |
+| Tags column | `TagSelector`, or `Popover` with `Checkbox` items |
+| "Scan the QR code" with the `S` shortcut | `Button` + `Kbd` + `Popover` with an `InputGroup` |
+| Collection screen | `Sheet`, `SheetContent side="right" size="xl"`, `SheetHeader`, `SheetTitle`, `SheetDescription`, `SheetBody` |
+| Scan box | `InputGroup` (large, autofocused) with a status `InputGroupAddon` |
+| Print, options and footer actions | `Button`, `ButtonGroup`, `Popover`, `NativeSelect`, `ToggleGroup`, `Switch` |
+| Fasting yes/no and hours | `ToggleGroup` + `InputGroup` with an `h` addon |
+| Collected-at date and time | `DatePicker` + time `Input`, or `Input type="datetime-local"` |
+| Body site, collection method | `NativeSelect` (or `Combobox` for long lists) |
+| Notes | `Input` |
+| Quantity + unit | `InputGroup` with a unit addon; a `DropdownMenu` unit picker only when there is more than one unit |
+| Not collected reasons | `DropdownMenu` |
+| One expandable panel per container row | `Collapsible` |
+| "N requests don't need a specimen" | `Collapsible` |
+| Progress in the footer | `Progress` |
+| Confirmations with Undo | `toast` from `sonner` (the CareUI `Toaster` is already mounted in the app) |
+| Empty search results | `Empty`, `EmptyHeader`, `EmptyTitle`, `EmptyDescription` |
+| Patient avatar (optional) | `Avatar`, `AvatarFallback` |
+
+## Page 1: Service Requests list
+
+Keep CARE's existing columns. Only change how rows are grouped and acted on.
+
+- **Header:** "test 81" eyebrow, then the `Service Requests` title, plus a primary `Scan the QR code` button with `Kbd` "S".
+- **Tabs:** Active (selected), On Hold, Completed, Draft, More.
+- **Toolbar:** search (patient or service) and Filters.
+- **Bulk bar:**
+  - `Checkbox` "Select all" with a count.
+  - With nothing selected it reads "59 requests · 7 patients"; with a selection, "13 selected across 2 patients".
+  - `Clear`, then a primary `Collect specimen →`. The button reads "Collect specimen · 2 patients" when more than one patient is selected.
+- **Columns, exactly as in CARE:** checkbox · **Service type** (name, plus the description from the activity definition underneath) · **Status / Priority** (`Badge success` "Active" + `Badge` "Routine", or `destructive` "Urgent") · **Tags** (add/remove in place) · **Location** (ward, with the bed as an indented `Badge sky` below it) · **Actions** (`Button ghost` "See details →").
+- **Grouping by patient.** Each group has a header row containing:
+  - a group `Checkbox` that selects all of that patient's requests;
+  - a collapse chevron;
+  - name, age and sex;
+  - the patient UUID in mono, small;
+  - a `Badge neutral` "12 requests";
+  - an outline `Collect specimen →` button that opens the sheet for that patient directly, with no selection needed;
+  - `Badge destructive` "Bill pending" or `Badge sky` "Sample due" when they apply.
+- **Request rows** no longer repeat the patient name or UUID.
+- **Duplicates:** a second request with the same service name for the same patient gets `Badge warning` "Duplicate".
+- **The list must not show** the specimen container, sample type or any lab/non-lab hint, because the list API does not have them. Which requests need a specimen is worked out when the sheet opens.
+- **Scan the QR code** (button or `S`, ignored while typing in an input):
+  - A **patient QR / OP number** puts the patient into search and selects all their requests. A toast offers `Collect`.
+  - A **specimen QR** finds the patient and briefly highlights their group.
+- **Collect with several patients selected** opens the sheet for the first patient and queues the rest.
+
+## Page 2: Collect specimens sheet
+
+Opens over the list, never as a sheet on top of another sheet.
+
+### Header
+
+- **Title:** `Collect specimens`.
+- **Description:** "9 service requests in 5 containers · patient 1 of 2".
+- **Notice:** when the selection includes requests that need no specimen, show a `Collapsible` "3 selected requests don't need a specimen" listing them with their descriptions. Never drop them silently.
+- **Duplicate notice:** "Duplicate CBC request: one EDTA vial covers both."
+
+### Patient band
+
+- A token block, then name · age sex, then OP number · phone (last 4 digits).
+- On the right: `Badge success` "Paid · Bill 1187" or `Badge destructive` "Bill pending ₹640", plus clinical flags (`Badge destructive` "Latex allergy", `Badge warning` "Urgent").
+- **When the bill is pending,** show an alert row "Send the patient to billing. Labels can be added once the bill is paid." Scanning and printing are blocked until it is paid.
+- **No "name and age match" confirmation step.** Identity is checked physically. The name and age on screen and on the label are the check.
+
+### Label bar (pinned at the top of the sheet body)
+
+- **Scan box, the main control:**
+  - Large `InputGroup` with focus on open.
+  - Placeholder "Scan the QR on a container, or type its number".
+  - A status chip at the end shows where the next scan will go: "Any label" · "Label for EDTA vial" · "Replace SP-… on EDTA vial" (warning tone) · "Tap the vial KL… is on" (warning tone).
+  - Under it, a live "Last scan" line: `CODE ✓ → EDTA vial`, or `✕ reason`.
+- **Print QR labels, secondary:** `Button variant="outline"` "Print QR labels" with a `Badge` count of containers that have no label yet.
+- **A hardware scanner** (keyboard wedge) must work even when the scan box isn't focused. Listen on the window, ignore keystrokes typed into inputs, and treat fast keystrokes followed by Enter as a scan.
+
+### Visit details (once per visit, applies to all containers)
+
+- **Collected at:** defaults to now.
+- **Collected by:** the signed-in user, read-only.
+- **Fasting:** `ToggleGroup` Yes / No; when Yes, an hours `InputGroup` with an `h` addon.
+- When any test needs fasting (fasting glucose, lipid profile), show the hint "needed for FBS / lipid". Choosing **No** automatically marks the fluoride vial "Not collected: Not fasting, come tomorrow before 9 am", and notes "Lipid profile will be reported as non-fasting" on the SST row.
+- A one-line hint: "Body site, method and time come from each test's definition. Open a row only to change them."
+
+### "Also take" line
+
+`Badge neutral` items worked out from the containers:
+
+| Condition | Badge |
+|---|---|
+| Venous blood tubes | "Holder + 21G needle" ("23G butterfly set" for children or the "Difficult veins" flag) |
+| Blood culture bottles | "Chlorhexidine prep for cultures" |
+| Capillary tubes or blood spot cards | "Heel / finger lancet, warm compress" |
+| ABG syringe, ammonia or lactate | "Ice pack" |
+| Swabs | "Sterile swab, saline" |
+| Stool containers | "Stool kit with spoon, instruction card" |
+| "Latex allergy" flag | "Latex-free gloves and tourniquet" |
+
+### Containers table, in order of draw
+
+- **Section title:** "5 containers from the tray · in order of draw". Hint: "Tap a row to open it: label, quantity and details".
+- **Columns:** Container (order number, lucide icon, name, cap label · lab) · Tests (comma list cut off at 2 lines, plus a muted method · body site line with an orange dot when changed) · Label (number with a source icon, `QrCode` printed or `ScanLine` scanned, "No label", or "Scan below") · Quantity · Status · a chevron.
+- **Duplicate requests** merge into one container and show as "Blood work full CBC ×2".
+- **One row, one panel.**
+  - Tapping anywhere on the row, or its chevron, opens a single `Collapsible` panel under it and closes any other open row.
+  - The chevron only shows state (it turns primary and rotates when open); it is not a second control.
+  - The open row is where the next scan goes. Esc closes the row; a second Esc closes the sheet.
+  - The panel has three parts:
+    1. **Label:** the label preview when the container has a label, then a row scan `InputGroup` (focused on open; placeholder "Scan or type label", or "Scan new label" when replacing). When labelled: `Reprint`, `New number` (voids the old one) and `Remove`.
+    2. **Collection details** ("filled in from the test definition"):
+       - **Collected at:** "same as visit" unless changed.
+       - **Body site** and **Collection method:** `NativeSelect`, prefilled from the definition.
+       - **Fasting status:** read-only, "set once for the visit".
+       - **Notes:** the placeholder is the handling rule, e.g. "Fill to the line: 9:1 blood to citrate."
+       - Any changed field shows a "changed" marker; the footer gets `Reset details`.
+    3. **Footer:** `Not collected` `DropdownMenu` (Patient refused · Difficult draw, retry later · Not fasting · Insufficient sample), then `Reset details`, then `Done` with `Kbd` Esc.
+- **Quantity:**
+  - `InputGroup` prefilled from the specimen definition, with the unit as an addon.
+  - The unit is a `DropdownMenu` only where the definition allows more than one unit (24 h urine mL/L, stool g/mL, capillary tube mL/µL). Elsewhere it is plain text.
+  - After a scan assigns a label, focus moves to that row's quantity. Enter returns focus to the main scan box.
+  - "Short" is worked out, not toggled: if the quantity is below the definition's minimum, show `Badge orange` "Short" with a tooltip giving the minimum.
+- **Status column:**
+  - "Ready" (muted) once labelled.
+  - `Badge warning` with the reason when not collected.
+  - Containers the patient takes home (urine, 24 h urine, stool, sputum, semen) show inline `Give` / `Received` buttons, then `Badge sky` "With patient 9:12" or `Badge success` "Received 9:40".
+- **Confidential tests** (HIV / ICTC) show the note "Confidential: label shows ICTC code". Their label always prints an ICTC code instead of the name.
+
+### Scan rules (the same rules for a hardware scan, the scan box and a row scan box)
+
+1. **Bill pending:** reject with "Bill pending".
+2. **Code already on one of this patient's containers:**
+   - If that container is open or nothing is open: tick it as "Scanned back" (`BadgeCheck`).
+   - If a different container is open: reject with "Already on the EDTA vial".
+3. **Code on another patient's container:** reject, naming the patient: "SP-… belongs to A-13 Ravi Shankar Menon. Don't use this vial."
+4. **An OP number or patient QR:** switch to that patient.
+5. **A new code:**
+   - If a row is open: assign it there. If that row already had a label, this replaces it; the toast has Undo.
+   - Else if exactly one container has no label: assign it there.
+   - Else: never guess. Show the notice "KL… scanned. 4 vials have no label, so tap the one it's stuck on." Highlight unlabelled rows as targets (the others dim), with `Cancel` / Esc.
+6. **Every assignment toasts** "KL0042722 → EDTA vial" with an Undo action.
+
+### Printing QR labels (for hospitals that print at the counter)
+
+- **Labels are QR only,** never barcodes.
+- **`Print QR labels` switches the same table into print mode.** There is no second sheet.
+  - A `Checkbox` appears on each row. Every container without a label is ticked by default; if all are labelled, all are ticked for reprint.
+  - The **print bar** (in the normal scroll flow, not pinned) has:
+    - "Print QR labels · 4 of 5 selected";
+    - quick picks `All 5` · `Without label 4` · `None`;
+    - an `Options` `Popover` with Printer (`NativeSelect`: "Lab printer 1 · Zebra · 50×25 mm", "Lab printer 2 · TSC · 38×25 mm", "Ward printer · A4 label sheet"), Copies per container (`ToggleGroup` 1/2/3) and "Patient name and age on label" (`Switch`, on by default). The options are saved for the counter (module state is enough), not asked on every print;
+    - `Cancel`, and `Print 4 labels`;
+    - a horizontal strip previewing every label that will print, each captioned "New number" or "Reprint, same number" (plus "×2" when printing copies).
+- **The pinned footer** switches to `Cancel` · `Print N QR labels` so printing is reachable from anywhere in a long list.
+- **On print,** containers without a label get new numbers (`SP-2611-04823`) and labelled ones reprint. Toast: "4 labels sent to Lab printer 1 · 3 new · 1 reprinted".
+- **Label preview** (50×25 mm, drawn at 2:1 with CareUI's `AspectRatio ratio={2}`):
+  - Name and age·sex on top, or the ICTC code for confidential tests.
+  - A `QrCode` lucide icon at `size-12` standing in for the QR code (real encoding is done by the print service).
+  - The tests, then the sample number in mono, the container short code (EDTA, SST, FL…) and the time.
+  - Label previews only ever show the short sample number, never the long technical ID (UUID).
+
+### Footer (pinned)
+
+- **Progress:** "4 of 5 labelled · 1 still needs a label".
+- **Primary button**, depending on the state:
+  - `Collected · Next: A-13` when other patients are queued;
+  - `Collected · Finish` when this is the last one;
+  - `Save 3, 2 pending · …` when some containers have no label;
+  - disabled when nothing is labelled.
+- **Finishing is blocked** with a toast, and focus moves to the field that needs it, when:
+  - fasting is required and unanswered;
+  - a labelled container has an empty quantity. Take-home containers not yet received are exempt.
+- **On finish:**
+  - Take-home containers that are labelled but not handled default to "given to patient".
+  - Toast: "A-12: 9 service requests updated".
+  - Load the next queued patient, or close the sheet.
+  - The list header shows "Collected 9:41", or "Sample due" when a container went home.
+
+## Specimen definitions (mock data)
+
+Define these types and a catalogue in the file:
+
+- **`ContainerType`:** key, name (what collectors at an Indian counter call it), cap label, cap colour (a `Badge` variant), lucide icon, additive, order of draw, default quantity, minimum quantity, units (first is the default), receiving lab, example tests, take-home flag, handling note.
+- **Collection defaults per container type:** default body site and the list of sites; default method and the list of methods.
+
+**Cap colour → `Badge` variant, and icon:**
+
+| Container | Cap → Badge | Icon |
+|---|---|---|
+| Blood culture, aerobic / anaerobic / paediatric / myco | blue / violet / pink / red | `FlaskRound` |
+| Citrate vial (light blue), CTAD | sky | `TestTube` |
+| ESR vial (black) | neutral | `TestTube` |
+| Plain vial (red) | red | `TestTube` |
+| Plain / SST vial (yellow), rapid serum (orange) | amber / orange | `TestTube` |
+| Heparin vial (green), PST (light green), sodium heparin | green / lime / green | `TestTube` |
+| EDTA vial (violet), blood bank (pink) | violet / pink | `TestTube` |
+| Trace element (royal blue), lead (tan) | blue / amber | `TestTube` |
+| Fluoride vial (grey), fluoride-oxalate | neutral | `TestTube` |
+| ACD (pale yellow), PPT (white) | yellow / neutral | `TestTube` |
+| Microtainer EDTA / SST, capillary tube | violet / amber / red | `TestTubeDiagonal` |
+| ABG syringe, pus aspirate syringe | sky / amber | `Syringe` |
+| Urine cup, urine culture tube (boric acid), urine vacuum tube, 24 h urine can | yellow / neutral / yellow / amber | `Container` / `TestTube` |
+| Stool container, Cary-Blair, stool O&P vial | amber / orange / green | `Container` / `TestTube` |
+| Sputum container, mucus trap, BAL container | teal | `Container` |
+| Culture swab, flocked swab, charcoal swab, VTM, CT/NG kit | sky / amber / neutral / orange / indigo | `TestTubeDiagonal` |
+| CSF set, body fluid, fluid in culture bottle | neutral / yellow / blue | `TestTube` / `Container` / `FlaskRound` |
+| Biopsy jar (formalin), tissue in saline, RPMI, LBC vial | neutral / sky / pink / teal | `Container` / `TestTube` |
+| Glass slides, dried blood spot card, FTA card, paper envelope | sky / red / blue / amber | `RectangleHorizontal` / `CreditCard` / `Mail` |
+| Cryovial, microcentrifuge tube, aliquot tube, transport bag | blue / neutral / neutral / red | `TestTubeDiagonal` / `Package` |
+
+**Typical values (set at least these):**
+
+| Container | Default | Minimum | Units | Lab |
+|---|---|---|---|---|
+| Citrate vial | 2.7 mL | 2.4 | mL | Haematology |
+| SST | 5 mL | 3 | mL | Biochemistry |
+| EDTA | 3 mL | 1 | mL | Haematology |
+| Fluoride | 2 mL | 1 | mL | Biochemistry |
+| Urine cup | 30 mL | 10 | mL | Clinical pathology |
+| 24 h urine | 1800 mL | 500 | mL, L | Biochemistry |
+| Stool | 1 g | 1 | g, mL | Microbiology |
+| Microtainer | 0.5 mL | 0.25 | mL, µL | Haematology |
+| ABG syringe | 1 mL | 0.5 | mL | Critical care |
+| Slides | 2 | 1 | slides | Haematology |
+| Swab | 1 | 1 | swab | Microbiology |
+
+**Default sites and methods:**
+
+| Containers | Method | Body site |
+|---|---|---|
+| Venous tubes | Venepuncture | Antecubital fossa, left |
+| ABG syringe | Arterial puncture | Radial artery, left |
+| Microtainer / blood spot card | Capillary puncture | Heel, lateral |
+| Urine | Midstream clean catch | — |
+| Sputum | Expectorated, early morning | — |
+| VTM | Nasopharyngeal swab | Nasopharynx |
+
+## Mock patients and service requests
+
+Seed the list with about 7 patients and 60 requests. These must be present:
+
+- **A-12 Juhi Jahana Jafar Binti Abdul Nasar**, 34 F, OP 2611-04420, paid.
+  - Flags: Latex allergy.
+  - 12 requests:
+    - PT/INR (citrate);
+    - LFT, KFT, Lipid profile (SST);
+    - Blood work full CBC ×2, one marked Duplicate, and HbA1c (EDTA);
+    - Fasting blood glucose (fluoride);
+    - Urine routine (urine cup);
+    - X-ray imaging, Mepolizumab therapy and Change of urethral catheter (no specimen).
+  - Location "test 81 → bed no 1".
+- **A-13 Ravi Shankar Menon**, 58 M, Urgent.
+  - Troponin I and Serum electrolytes (SST), CBC (EDTA), ECG (no specimen).
+- **A-14 Fathima Beevi K.**, 71 F, Bill pending ₹640.
+  - HbA1c and CBC (EDTA).
+- **A-16 Mohammed Rafeeq K.**, 39 M, Diabetic foot ulcer.
+  - Urine culture (boric acid), stool culture (Cary-Blair), O&P, wound culture (flocked swab), pus culture (syringe), nail clipping (envelope).
+- **W-04 Lakshmi Amma R.**, 67 F, Ward 4 → bed 12.
+  - Flags: Fever 5 days, Difficult veins.
+  - About 15 containers across the catalogue, including a red plain tube with "HIV 1 & 2 (ICTC)" (confidential), ammonia (green, ice), ABG, slides, 24 h urine, sputum CBNAAT, throat swab and VTM.
+- **N-02 Baby of Priya S.**, 3 d M, NICU → cot 3.
+  - Paediatric blood culture, microtainer EDTA and SST, dried blood spot card.
+
+## Layout and accessibility
+
+- **At 1366×768** (the usual counter PC), the sheet shows the patient band, label bar and at least 5 container rows without scrolling.
+- **At 400 px wide:** container rows fold to two or three lines, the label bar stacks, and the page never scrolls horizontally. Tables scroll inside their own `overflow-x-auto` container.
+- **Every icon-only button** has an `aria-label`.
+- **Rows:** the whole-row button uses `aria-expanded` and `aria-controls`; in print mode, `aria-pressed`.
+- **The "Last scan" line** is `aria-live="polite"`.
+- **Focus moves** go through `setTimeout(…, 60)` so they run after the sheet's focus trap. This applies to the scan box after an action, to the quantity after a scan, and to the missing field on finish.
+- **Do not return the `requestAnimationFrame` / `setTimeout` id from a `useEffect` callback.** Wrap it in braces, or React treats the id as a cleanup function and crashes on unmount.
+- **Respect `prefers-reduced-motion`.** Use only CareUI or Tailwind motion utilities.
+- **Patient-specific ids:** the sheet can be mounted more than once (e.g. two demos on the page), so give the scan and quantity `id`s a per-instance prefix (`useId`).
+
+## Acceptance checks
+
+- [ ] `pnpm build`, `pnpm lint` and `pnpm format:check` pass.
+- [ ] The template appears in the sidebar and search as "Collect Specimen" and opens at `#template-collect-specimen`.
+- [ ] `rg -n "\[#|-\[[0-9.]+(px|rem|%)\]|\[[0-9.]+(px|rem)\]|style=\{\{|#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(|oklch\(" src/components/templates/collect-specimen.tsx` returns nothing.
+- [ ] Every UI import comes from `@/components/ui/*`, and every icon from `lucide-react`.
+- [ ] **List:**
+  - [ ] Juhi's group shows 12 rows with CARE's columns and no container information.
+  - [ ] The group checkbox selects 12; Collect specimen opens the sheet with "9 service requests in 5 containers" and "3 selected requests don't need a specimen".
+- [ ] **Scanning:**
+  - [ ] With nothing open and 5 vials unlabelled, a scan asks which vial; tapping the EDTA row assigns the label; Undo restores the previous state.
+  - [ ] With the citrate row open, typing `KL9000001` + Enter labels it and moves focus to its quantity; Enter returns focus to the scan box.
+  - [ ] Scanning another patient's sticker is rejected, naming that patient.
+- [ ] **Quantity:** 2 mL on the citrate vial shows "Short". An empty quantity blocks Finish and focuses the field.
+- [ ] **Fasting:** "No" marks the fluoride vial not collected, with the reason.
+- [ ] **Printing:**
+  - [ ] Print QR labels → 4 pre-ticked → untick one → Print reports "3 new · 1 reprinted" when one row was already scanned.
+  - [ ] Copies = 2 doubles the count.
+  - [ ] W-04's HIV tube label shows the ICTC code instead of the name.
+- [ ] **Two patients:** selecting Juhi's group plus Ravi's Troponin gives "Collect specimen · 2 patients". After Juhi, the footer reads "Collected · Next: A-13", and Ravi's sheet shows "1 service request in 1 container".
+- [ ] **Theme and width:** dark mode is readable throughout with no hard-coded colours, and nothing scrolls the page horizontally at 400 px.
+
+## Out of scope
+
+- Real API calls, a real print service, and real QR encoding.
+- Bespoke SVG container illustrations.
+- Billing, the token/queue system, and anything after the specimens leave the counter.
+</pasted_content id="2fee">
+
+follow the library rules,
+
+---
+
+<task-notification>
+<task-id>bazyd3atp</task-id>
+<tool-use-id>toolu_01FEuMPY3tVtqutCxcEyAtyp</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-vinutv-code-careui/cd4e6799-9c84-449a-88c4-29136dfeebf3/tasks/bazyd3atp.output</output-file>
+<status>failed</status>
+<summary>Background command "Start the Vite dev server on port 5199" failed with exit code 143</summary>
+</task-notification>
+
+---
+
+see the svg icons, and update the container icons accordingly
