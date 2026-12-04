@@ -80,6 +80,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroupAddon, InputGroupButton } from "@/components/ui/input-group";
+import { FilterFooter } from "@/components/ui/filters";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import {
   Select,
@@ -1438,6 +1439,7 @@ function FavoritesMultiCombobox({
   allLabel: string;
 }) {
   const { favorites, toggleFavorite, recents, recordRecents } = picks;
+  const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const search = query.trim().toLowerCase();
 
@@ -1470,8 +1472,10 @@ function FavoritesMultiCombobox({
       }}
       inputValue={query}
       onInputValueChange={setQuery}
-      onOpenChange={(open) => {
-        if (!open) setQuery("");
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
       }}
     >
       <ComboboxTrigger
@@ -1511,21 +1515,21 @@ function FavoritesMultiCombobox({
       </ComboboxTrigger>
       <ComboboxContent
         sideOffset={2}
-        className="w-(--anchor-width) min-w-80 tabular-nums"
+        className="flex w-(--anchor-width) min-w-80 flex-col tabular-nums"
       >
         <ComboboxInput
           showTrigger={false}
           className="h-12! rounded-sm bg-transparent! md:h-10!"
           aria-label={searchLabel}
-          aria-keyshortcuts="Shift+Enter"
+          aria-keyshortcuts="Alt+F"
           placeholder={searchPlaceholder}
           onKeyDown={(event) => {
+            // ⌥F / Alt+F stars the highlighted option, as in every CareUI search.
             if (
-              event.key !== "Enter" ||
-              !event.shiftKey ||
-              event.altKey ||
+              !event.altKey ||
               event.ctrlKey ||
-              event.metaKey
+              event.metaKey ||
+              event.code !== "KeyF"
             ) {
               return;
             }
@@ -1540,28 +1544,8 @@ function FavoritesMultiCombobox({
             if (item && options.includes(item)) toggleFavorite(item);
           }}
         />
-        {value.length > 0 && (
-          <div className="flex items-center justify-between gap-2 border-b px-3 py-1">
-            <span
-              className="text-muted-foreground text-xs tabular-nums"
-              role="status"
-            >
-              {value.length} selected
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-destructive hover:text-destructive -me-2"
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={() => onChange([])}
-            >
-              Clear all
-            </Button>
-          </div>
-        )}
         <ComboboxEmpty>{emptyText}</ComboboxEmpty>
-        <ComboboxList showScrollbar>
+        <ComboboxList showScrollbar className="min-h-0 flex-1">
           {(group: { value: string; items: string[] }, groupIndex: number) => (
             <ComboboxGroup key={group.value} items={group.items}>
               <ComboboxLabel className="px-2 py-2 text-xs font-medium">
@@ -1610,6 +1594,12 @@ function FavoritesMultiCombobox({
             </ComboboxGroup>
           )}
         </ComboboxList>
+        <FilterFooter
+          multiple
+          selectedCount={value.length}
+          onClear={() => onChange([])}
+          onDone={() => setOpen(false)}
+        />
       </ComboboxContent>
     </Combobox>
   );
@@ -2966,7 +2956,7 @@ function MedicationPicker({
       >
         <ComboboxInput
           aria-label="Search medications to add"
-          aria-keyshortcuts={`${primaryModifier}+Shift+M Shift+Enter`}
+          aria-keyshortcuts={`${primaryModifier}+Shift+M Alt+F`}
           placeholder={
             !hasMedications
               ? "Add Medication"
@@ -2983,13 +2973,14 @@ function MedicationPicker({
           inputClassName="placeholder:text-muted-foreground"
           showTrigger={false}
           onKeyDown={(event) => {
+            // ⌥F / Alt+F stars the highlighted medicine.
             if (
-              event.key === "Enter" &&
-              event.shiftKey &&
-              !event.altKey &&
+              event.altKey &&
               !event.ctrlKey &&
-              !event.metaKey
+              !event.metaKey &&
+              event.code === "KeyF"
             ) {
+              event.preventDefault();
               const activeOptionId = event.currentTarget.getAttribute(
                 "aria-activedescendant"
               );

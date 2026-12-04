@@ -62,6 +62,7 @@ type DrawerContextProps = {
   modal: DrawerPrimitive.Root.Props["modal"];
   showSwipeHandle: boolean;
   swipeDirection: NonNullable<DrawerPrimitive.Root.Props["swipeDirection"]>;
+  repositionInputs: boolean;
 };
 
 const DrawerContext = React.createContext<DrawerContextProps | null>(null);
@@ -83,7 +84,33 @@ const drawerContainerClasses = {
 
 type DrawerSize = keyof typeof drawerContainerClasses;
 
+const drawerHeightClasses = {
+  auto: "",
+  fixed:
+    "data-[swipe-axis=y]:h-[calc(80dvh+var(--drawer-keyboard-inset,0px))] data-[swipe-axis=y]:max-h-[min(calc(36rem+var(--drawer-keyboard-inset,0px)),calc(100dvh-env(safe-area-inset-top,0px)-1rem))]",
+  child:
+    "data-[swipe-axis=y]:h-[calc(70dvh+var(--drawer-keyboard-inset,0px))] data-[swipe-axis=y]:max-h-[min(calc(32rem+var(--drawer-keyboard-inset,0px)),calc(100dvh-env(safe-area-inset-top,0px)-1rem))]",
+} as const;
+
+type DrawerHeight = keyof typeof drawerHeightClasses;
+
+// iOS needs focus during the opening tap, before Base UI's deferred focus.
+const DRAWER_AUTOFOCUS_SELECTOR =
+  '[data-autofocus], [data-slot="command-input"], input[role="combobox"]';
+
+function focusDrawerSearchInput(popup: HTMLElement | null) {
+  if (!popup) return;
+  const active = popup.ownerDocument.activeElement;
+  if (active && active !== popup && popup.contains(active)) return;
+  popup
+    .querySelector<HTMLElement>(DRAWER_AUTOFOCUS_SELECTOR)
+    ?.focus({ preventScroll: true });
+}
+
 const DrawerContentSizeContext = React.createContext<DrawerSize>("full");
+
+// Only drawer-on-drawer nesting should suppress the additional backdrop.
+const InsideDrawerContext = React.createContext(false);
 
 function useDrawerContentSize() {
   return React.useContext(DrawerContentSizeContext);
@@ -98,11 +125,13 @@ function Drawer({
   snapPoints,
   swipeDirection = "down",
   direction, // backwards compat with vaul
+  repositionInputs = true,
   ...props
 }: DrawerPrimitive.Root.Props & {
   showSwipeHandle?: boolean;
   /** @deprecated Use swipeDirection. */
   direction?: string;
+  repositionInputs?: boolean;
 }) {
   const resolvedDirection = direction
     ? mapDirection(direction)
@@ -114,8 +143,9 @@ function Drawer({
       modal,
       showSwipeHandle,
       swipeDirection: resolvedDirection,
+      repositionInputs,
     }),
-    [hasSnapPoints, modal, showSwipeHandle, resolvedDirection]
+    [hasSnapPoints, modal, showSwipeHandle, resolvedDirection, repositionInputs]
   );
 
   return (
@@ -209,7 +239,8 @@ function DrawerOverlay({
         "data-starting-style:opacity-0 data-swiping:duration-0",
         "motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-ending-style:duration-150 motion-reduce:data-starting-style:duration-150",
         "supports-backdrop-filter:backdrop-blur-sm",
-        "supports-[-webkit-touch-callout:none]:absolute",
+        // Stay viewport-anchored on scrolled iOS pages while covering Safari chrome.
+        "supports-[-webkit-touch-callout:none]:-inset-y-24",
         className
       )}
       {...props}
@@ -237,7 +268,7 @@ function DrawerSwipeHandle({
         "group-data-[swipe-direction=left]/drawer-popup:order-last group-data-[swipe-direction=left]/drawer-popup:justify-start",
         "group-data-[swipe-direction=right]/drawer-popup:justify-end",
         "group-data-[swipe-direction=up]/drawer-popup:order-last group-data-[swipe-direction=up]/drawer-popup:items-start",
-        "after:bg-muted after:block after:shrink-0 after:rounded-full",
+        "after:bg-strong-background after:block after:shrink-0 after:rounded-full",
         "group-data-[swipe-axis=x]/drawer-popup:after:h-25 group-data-[swipe-axis=x]/drawer-popup:after:w-1.5",
         "group-data-[swipe-axis=y]/drawer-popup:after:h-1.5 group-data-[swipe-axis=y]/drawer-popup:after:w-25",
         "active:cursor-grabbing",
@@ -256,13 +287,35 @@ function DrawerContent({
   className,
   children,
   size = "full",
+  height = "auto",
   overlayClassName,
+  initialFocus,
+  ref,
   ...props
 }: DrawerPrimitive.Popup.Props & {
   size?: DrawerSize;
+  height?: DrawerHeight;
   overlayClassName?: string;
 }) {
-  const { hasSnapPoints, modal, showSwipeHandle, swipeDirection } = useDrawer();
+  const {
+    hasSnapPoints,
+    modal,
+    showSwipeHandle,
+    swipeDirection,
+    repositionInputs,
+  } = useDrawer();
+  const insideDrawer = React.useContext(InsideDrawerContext);
+  const setPopupRef = React.useCallback(
+    (popup: HTMLDivElement | null) => {
+      if (initialFocus === undefined) focusDrawerSearchInput(popup);
+      if (typeof ref === "function") return ref(popup);
+      if (ref) ref.current = popup;
+    },
+    [initialFocus, ref]
+  );
+  const KeyboardProvider = repositionInputs
+    ? DrawerPrimitive.VirtualKeyboardProvider
+    : React.Fragment;
   const swipeAxis =
     swipeDirection === "down" || swipeDirection === "up" ? "y" : "x";
 
@@ -270,106 +323,129 @@ function DrawerContent({
     <DrawerPortal>
       {modal === true && (
         <DrawerOverlay
+          forceRender={!insideDrawer}
           className={overlayClassName}
           data-snap-points={hasSnapPoints ? "" : undefined}
         />
       )}
-      <DrawerPrimitive.Viewport
-        data-slot="drawer-viewport"
-        data-modal={modal}
-        className="pointer-events-none fixed inset-0 z-70 select-none data-[modal=true]:pointer-events-auto"
-      >
-        <DrawerPrimitive.Popup
-          data-slot="drawer-popup"
-          data-swipe-axis={swipeAxis}
-          data-snap-points={hasSnapPoints ? "" : undefined}
-          className={cn(
-            // Base
-            "group/drawer-popup pointer-events-auto fixed z-50 m-(--drawer-inset,0px) flex",
-            "h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto)",
-            "transform-[translate3d(var(--translate-x,0px),var(--translate-y,0px),0)_scale(var(--stack-scale))]",
-            "border-popover bg-popover flex-col border",
-            "data-[swipe-direction=down]:rounded-t-[min(var(--radius-xl),24px)] data-[swipe-direction=down]:rounded-b-none",
-            "data-[swipe-direction=up]:rounded-t-none data-[swipe-direction=up]:rounded-b-[min(var(--radius-xl),24px)]",
-            "data-[swipe-direction=left]:rounded-l-none data-[swipe-direction=left]:rounded-r-[min(var(--radius-xl),24px)]",
-            "data-[swipe-direction=right]:rounded-l-[min(var(--radius-xl),24px)] data-[swipe-direction=right]:rounded-r-none",
-            "text-popover-foreground text-sm shadow-xl outline-none select-none",
-            "transition-[transform,height,opacity,filter] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform",
-            "[--drawer-bleed-background:transparent] [--drawer-inset:0px]",
-            "[--drawer-stacked-shadow:0_-20px_25px_-5px_rgb(0_0_0/0.1),0_-8px_10px_-6px_rgb(0_0_0/0.1)]",
-            "[interpolate-size:allow-keywords]",
-            "dark:border-border data-[swipe-direction=down]:data-nested-drawer-open:shadow-(--drawer-stacked-shadow)",
-            // Nested
-            "data-nested-drawer-open:overflow-hidden data-nested-drawer-open:brightness-95",
-            // Bleed
-            "after:pointer-events-none after:absolute after:bg-(--drawer-bleed-background,var(--color-popover))",
-            "data-[swipe-axis=x]:after:inset-y-0 data-[swipe-axis=x]:after:w-(--bleed)",
-            "data-[swipe-axis=y]:after:inset-x-0 data-[swipe-axis=y]:after:h-(--bleed)",
-            "data-[swipe-direction=down]:after:top-full data-[swipe-direction=left]:after:right-full",
-            "data-[swipe-direction=right]:after:left-full data-[swipe-direction=up]:after:bottom-full",
-            // Sizing
-            "[--drawer-content-height:var(--drawer-height,auto)]",
-            "data-[swipe-axis=x]:[--drawer-content-width:75%] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-6rem)]",
-            "data-[swipe-axis=y]:data-snap-points:[--drawer-content-height:100dvh]",
-            "data-[swipe-axis=x]:sm:[--drawer-content-width:24rem]",
-            // Stack
-            "[--bleed:3rem] [--peek:1rem]",
-            "[--stack-height:var(--drawer-frontmost-height,var(--drawer-height,0px))]",
-            "[--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))]",
-            "[--stack-progress:clamp(0,var(--drawer-swipe-progress),1)]",
-            "[--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))]",
-            "[--stack-scale:clamp(0,calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress))),1)]",
-            "[--stack-shrink:calc(1-var(--stack-scale))] [--stack-step:0.05]",
-            // Transitions
-            "data-ending-style:transform-(--closed-transform) data-ending-style:opacity-[0.9999]",
-            "data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)]",
-            "data-nested-drawer-swiping:duration-0",
-            "data-ending-style:data-nested-drawer-swiping:duration-[calc(var(--drawer-swipe-strength)*400ms)]",
-            "data-starting-style:transform-(--closed-transform) data-swiping:duration-0",
-            "data-ending-style:data-swiping:duration-[calc(var(--drawer-swipe-strength)*400ms)]",
-            "motion-reduce:transition-opacity motion-reduce:duration-150",
-            "motion-reduce:data-starting-style:transform-none motion-reduce:data-starting-style:opacity-0 motion-reduce:data-starting-style:duration-150",
-            "motion-reduce:data-ending-style:transform-none motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150",
-            // Axis: y
-            "data-[swipe-axis=y]:inset-x-0 data-[swipe-axis=y]:data-nested-drawer-open:h-(--stack-height)",
-            // Axis: x
-            "data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row",
-            // Direction: down
-            "data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:origin-bottom",
-            "data-[swipe-direction=down]:[--closed-transform:translate3d(0,calc(100%+var(--drawer-inset,0px)+2px),0)]",
-            "data-[swipe-direction=down]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)-var(--stack-peek-offset)-(var(--stack-shrink)*var(--stack-height)))]",
-            // Direction: up
-            "data-[swipe-direction=up]:top-0 data-[swipe-direction=up]:origin-top",
-            "data-[swipe-direction=up]:[--closed-transform:translate3d(0,calc(-100%-var(--drawer-inset,0px)-2px),0)]",
-            "data-[swipe-direction=up]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)+var(--stack-peek-offset)+(var(--stack-shrink)*var(--stack-height)))]",
-            // Direction: left
-            "data-[swipe-direction=left]:left-0 data-[swipe-direction=left]:origin-left",
-            "data-[swipe-direction=left]:[--closed-transform:translate3d(calc(-100%-var(--drawer-inset,0px)-2px),0,0)]",
-            "data-[swipe-direction=left]:[--translate-x:calc(var(--drawer-swipe-movement-x)+var(--stack-peek-offset)+(var(--stack-shrink)*100%))]",
-            // Direction: right
-            "data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:origin-right",
-            "data-[swipe-direction=right]:[--closed-transform:translate3d(calc(100%+var(--drawer-inset,0px)+2px),0,0)]",
-            "data-[swipe-direction=right]:[--translate-x:calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)-(var(--stack-shrink)*100%))]",
-            className
-          )}
-          {...props}
+      <KeyboardProvider>
+        <DrawerPrimitive.Viewport
+          data-slot="drawer-viewport"
+          data-modal={modal}
+          className="pointer-events-none fixed inset-0 z-70 select-none data-[modal=true]:pointer-events-auto"
         >
-          {showSwipeHandle && <DrawerSwipeHandle />}
-          <DrawerContentSizeContext.Provider value={size}>
-            <DrawerPrimitive.Content
-              data-slot="drawer-content"
-              className={cn(
-                "flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain rounded-[inherit]",
-                "transition-opacity duration-300 ease-[cubic-bezier(0.45,1.005,0,1.005)] select-text",
-                "group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100",
-                "group-data-swiping/drawer-popup:select-none"
-              )}
-            >
-              {children}
-            </DrawerPrimitive.Content>
-          </DrawerContentSizeContext.Provider>
-        </DrawerPrimitive.Popup>
-      </DrawerPrimitive.Viewport>
+          <DrawerPrimitive.Popup
+            ref={setPopupRef}
+            initialFocus={initialFocus}
+            data-slot="drawer-popup"
+            data-swipe-axis={swipeAxis}
+            data-snap-points={hasSnapPoints ? "" : undefined}
+            className={cn(
+              // Base
+              "group/drawer-popup pointer-events-auto fixed z-50 m-(--drawer-inset,0px) flex",
+              "h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto)",
+              "transform-[translate3d(var(--translate-x,0px),var(--translate-y,0px),0)_scale(var(--stack-scale))]",
+              "border-popover bg-popover flex-col border",
+              "data-[swipe-direction=down]:rounded-t-[min(var(--radius-xl),24px)] data-[swipe-direction=down]:rounded-b-none",
+              "data-[swipe-direction=up]:rounded-t-none data-[swipe-direction=up]:rounded-b-[min(var(--radius-xl),24px)]",
+              "data-[swipe-direction=left]:rounded-l-none data-[swipe-direction=left]:rounded-r-[min(var(--radius-xl),24px)]",
+              "data-[swipe-direction=right]:rounded-l-[min(var(--radius-xl),24px)] data-[swipe-direction=right]:rounded-r-none",
+              "text-popover-foreground text-sm shadow-xl outline-none select-none",
+              "transition-[transform,height,opacity,filter] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform",
+              "[--drawer-inset:0px]",
+              "[--drawer-stacked-shadow:0_-20px_25px_-5px_rgb(0_0_0/0.1),0_-8px_10px_-6px_rgb(0_0_0/0.1)]",
+              "[interpolate-size:allow-keywords]",
+              "dark:border-border data-[swipe-direction=down]:data-nested-drawer-open:shadow-(--drawer-stacked-shadow)",
+              // Nested
+              "data-nested-drawer-open:overflow-hidden data-nested-drawer-open:brightness-95",
+              // Bleed: the surface carries on past its edge, so iOS Safari's
+              // translucent bottom bar and overscroll show the drawer, not the page.
+              "after:pointer-events-none after:absolute after:bg-(--drawer-bleed-background,var(--color-popover))",
+              "data-[swipe-axis=x]:after:inset-y-0 data-[swipe-axis=x]:after:w-(--bleed)",
+              "data-[swipe-axis=y]:after:inset-x-0 data-[swipe-axis=y]:after:h-(--bleed)",
+              "data-[swipe-direction=down]:after:top-full data-[swipe-direction=left]:after:right-full",
+              "data-[swipe-direction=right]:after:left-full data-[swipe-direction=up]:after:bottom-full",
+              // Sizing
+              "[--drawer-content-height:var(--drawer-height,auto)]",
+              "data-[swipe-axis=x]:[--drawer-content-width:75%] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-6rem)]",
+              "data-[swipe-axis=y]:data-snap-points:[--drawer-content-height:100dvh]",
+              "data-[swipe-axis=x]:sm:[--drawer-content-width:24rem]",
+              // Stack
+              // As tall as the backdrop's iOS extension (-inset-y-24).
+              "[--bleed:6rem] [--peek:1rem]",
+              "[--stack-height:var(--drawer-frontmost-height,var(--drawer-height,0px))]",
+              "[--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))]",
+              "[--stack-progress:clamp(0,var(--drawer-swipe-progress),1)]",
+              "[--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))]",
+              "[--stack-scale:clamp(0,calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress))),1)]",
+              "[--stack-shrink:calc(1-var(--stack-scale))] [--stack-step:0.05]",
+              // Transitions
+              "data-ending-style:transform-(--closed-transform) data-ending-style:opacity-[0.9999]",
+              "data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)]",
+              "data-nested-drawer-swiping:duration-0",
+              "data-ending-style:data-nested-drawer-swiping:duration-[calc(var(--drawer-swipe-strength)*400ms)]",
+              "data-starting-style:transform-(--closed-transform) data-swiping:duration-0",
+              "data-ending-style:data-swiping:duration-[calc(var(--drawer-swipe-strength)*400ms)]",
+              "motion-reduce:transition-opacity motion-reduce:duration-150",
+              "motion-reduce:data-starting-style:transform-none motion-reduce:data-starting-style:opacity-0 motion-reduce:data-starting-style:duration-150",
+              "motion-reduce:data-ending-style:transform-none motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150",
+              // Axis: y
+              "data-[swipe-axis=y]:inset-x-0 data-[swipe-axis=y]:data-nested-drawer-open:h-(--stack-height)",
+              // Axis: x
+              "data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row",
+              // Direction: down
+              "data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:origin-bottom",
+              "data-[swipe-direction=down]:[--closed-transform:translate3d(0,calc(100%+var(--drawer-inset,0px)+2px),0)]",
+              "data-[swipe-direction=down]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)-var(--stack-peek-offset)-(var(--stack-shrink)*var(--stack-height)))]",
+              // Direction: up
+              "data-[swipe-direction=up]:top-0 data-[swipe-direction=up]:origin-top",
+              "data-[swipe-direction=up]:[--closed-transform:translate3d(0,calc(-100%-var(--drawer-inset,0px)-2px),0)]",
+              "data-[swipe-direction=up]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)+var(--stack-peek-offset)+(var(--stack-shrink)*var(--stack-height)))]",
+              // Direction: left
+              "data-[swipe-direction=left]:left-0 data-[swipe-direction=left]:origin-left",
+              "data-[swipe-direction=left]:[--closed-transform:translate3d(calc(-100%-var(--drawer-inset,0px)-2px),0,0)]",
+              "data-[swipe-direction=left]:[--translate-x:calc(var(--drawer-swipe-movement-x)+var(--stack-peek-offset)+(var(--stack-shrink)*100%))]",
+              // Direction: right
+              "data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:origin-right",
+              "data-[swipe-direction=right]:[--closed-transform:translate3d(calc(100%+var(--drawer-inset,0px)+2px),0,0)]",
+              "data-[swipe-direction=right]:[--translate-x:calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)-(var(--stack-shrink)*100%))]",
+              drawerHeightClasses[height],
+              className
+            )}
+            {...props}
+          >
+            {showSwipeHandle && <DrawerSwipeHandle />}
+            <InsideDrawerContext.Provider value={true}>
+              <DrawerContentSizeContext.Provider value={size}>
+                <DrawerPrimitive.Content
+                  data-slot="drawer-content"
+                  className={cn(
+                    "flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain rounded-[inherit]",
+                    "group-data-[swipe-axis=y]/drawer-popup:max-h-[calc(100dvh-var(--drawer-keyboard-inset,0px)-env(safe-area-inset-top,0px)-3rem)]",
+                    // Max-height follows the keyboard without a transition: the
+                    // keyboard provider measures right after setting the inset,
+                    // and a half-grown layout reads as overlap it pads for.
+                    "transition-opacity duration-300 ease-[cubic-bezier(0.45,1.005,0,1.005)] select-text",
+                    "group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100",
+                    "group-data-swiping/drawer-popup:select-none"
+                  )}
+                >
+                  {children}
+                </DrawerPrimitive.Content>
+              </DrawerContentSizeContext.Provider>
+            </InsideDrawerContext.Provider>
+            {swipeDirection === "down" && (
+              // Reserve keyboard space inside the surface so its bottom edge
+              // stays fixed. Not animated, for the same reason as max-height.
+              <div
+                aria-hidden="true"
+                data-slot="drawer-keyboard-spacer"
+                className="h-(--drawer-keyboard-inset,0px) shrink-0"
+              />
+            )}
+          </DrawerPrimitive.Popup>
+        </DrawerPrimitive.Viewport>
+      </KeyboardProvider>
     </DrawerPortal>
   );
 }

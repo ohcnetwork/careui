@@ -1,6 +1,7 @@
 import React from "react";
 
 import { DentalChartTemplate } from "./dental-chart";
+import { DiagnosisTemplate } from "./diagnosis";
 import { MedicationRequestTemplate } from "./medication-request";
 
 export interface TemplateDef {
@@ -29,6 +30,14 @@ export const TEMPLATES: TemplateDef[] = [
       "An editable prescription grid built on the Data Table organism. Supports tapering doses, per-row notes, instructions, templates, and medication history.",
     source: "src/components/templates/medication-request.tsx",
     component: MedicationRequestTemplate,
+  },
+  {
+    id: "template-diagnosis",
+    title: "Diagnosis",
+    description:
+      "An editable list of a patient's diagnoses for one encounter, aligned with FHIR Condition. A keyboard-first Data Table on desktop; a searchable list, full-height card and bottom drawers on mobile.",
+    source: "src/components/templates/diagnosis.tsx",
+    component: DiagnosisTemplate,
   },
 ];
 
