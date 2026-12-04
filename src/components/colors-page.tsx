@@ -385,6 +385,15 @@ const FOREGROUNDS: Swatch[] = [
     usage: "Text on a foreground-colored surface.",
     needsBorder: true,
   },
+  {
+    token: "destructive-muted-foreground",
+    className: "bg-destructive-muted-foreground",
+    onClass: "text-background",
+    light: "red-600 · 90% chroma",
+    dark: "red-400 · 90% chroma",
+    usage:
+      "Error description text (Alert, Attachment). Solid — never fade red text with opacity.",
+  },
 ];
 
 const BORDERS: Swatch[] = [
@@ -912,7 +921,7 @@ const THEMES: ThemeRow[] = [
     primary: "(unchanged)",
     destructive: "(unchanged)",
     notes:
-      "Modifier — pushes foreground, border, muted-foreground tokens toward maximum legibility.",
+      "Modifier — pushes foreground, border, muted-foreground and destructive-muted-foreground tokens toward maximum legibility.",
   },
 ];
 
@@ -947,6 +956,12 @@ const PAIRINGS: PairingRow[] = [
     text: "card-foreground",
     use: "Card body. Same contrast as canvas pair.",
     ratio: "≥ 16:1",
+  },
+  {
+    surface: "card",
+    text: "destructive-muted-foreground",
+    use: "Error descriptions. Not for muted or red-tinted surfaces.",
+    ratio: "≥ 4.8:1",
   },
   {
     surface: "muted",
