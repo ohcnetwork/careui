@@ -494,9 +494,78 @@ function DrawerHeader({
 }
 
 // ---------------------------------------------------------------------------
+// Keyboard-safe presses (DrawerBody, DrawerFooter)
+// ---------------------------------------------------------------------------
+const NON_TEXT_INPUTS = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
+
+function isTypingIn(element: Element | null) {
+  if (!(element instanceof HTMLElement)) return false;
+  if (element.isContentEditable || element instanceof HTMLTextAreaElement) {
+    return true;
+  }
+  return (
+    element instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(element.type)
+  );
+}
+
+const PRESSABLE =
+  "button, [role='button'], [role='option'], [role='checkbox'], label";
+
+/**
+ * Pressing a control while typing would move focus to it, which closes the
+ * on-screen keyboard. The drawer is lifted above the keyboard, so it drops
+ * as the keyboard closes and the press ends where the control no longer is:
+ * the first tap only hides the keyboard. Keeping focus in the field until
+ * the click lands makes one tap do both. Runs as the event bubbles, after the
+ * control's own handlers; pressing another text field still moves focus.
+ */
+function keepFieldFocus(event: React.PointerEvent | React.MouseEvent) {
+  const target = event.target as Element;
+  if (
+    !isTypingIn(target) &&
+    target.closest(PRESSABLE) &&
+    isTypingIn(document.activeElement)
+  ) {
+    event.preventDefault();
+  }
+}
+
+/** Handlers that apply keepFieldFocus after any the caller passed. */
+function withFieldFocus({
+  onPointerDown,
+  onMouseDown,
+}: Pick<React.ComponentProps<"div">, "onPointerDown" | "onMouseDown">) {
+  return {
+    onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => {
+      onPointerDown?.(event);
+      keepFieldFocus(event);
+    },
+    // Touch browsers move focus on the compatibility mousedown.
+    onMouseDown: (event: React.MouseEvent<HTMLDivElement>) => {
+      onMouseDown?.(event);
+      keepFieldFocus(event);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // DrawerBody — local addition, not in upstream
 // ---------------------------------------------------------------------------
-function DrawerBody({ className, ...props }: React.ComponentProps<"div">) {
+function DrawerBody({
+  className,
+  onPointerDown,
+  onMouseDown,
+  ...props
+}: React.ComponentProps<"div">) {
   const size = useDrawerContentSize();
 
   return (
@@ -507,6 +576,7 @@ function DrawerBody({ className, ...props }: React.ComponentProps<"div">) {
         drawerContainerClasses[size],
         className
       )}
+      {...withFieldFocus({ onPointerDown, onMouseDown })}
       {...props}
     />
   );
@@ -518,6 +588,8 @@ function DrawerBody({ className, ...props }: React.ComponentProps<"div">) {
 function DrawerFooter({
   className,
   children,
+  onPointerDown,
+  onMouseDown,
   ...props
 }: React.ComponentProps<"div">) {
   const size = useDrawerContentSize();
@@ -526,6 +598,7 @@ function DrawerFooter({
     <div
       data-slot="drawer-footer"
       className="bg-soft-background mt-auto w-full shrink-0 border-t"
+      {...withFieldFocus({ onPointerDown, onMouseDown })}
       {...props}
     >
       <div

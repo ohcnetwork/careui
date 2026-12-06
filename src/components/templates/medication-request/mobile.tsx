@@ -911,10 +911,16 @@ function DurationPanels({
                 type="number"
                 min="1"
                 inputMode="numeric"
+                enterKeyHint="next"
                 placeholder="e.g. 1"
                 className="h-12 text-base tabular-nums md:text-base"
                 value={rangeStart}
                 onChange={(event) => setRangeStart(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  document.getElementById(`${idPrefix}-to`)?.focus();
+                }}
               />
             </Field>
             <Field>
