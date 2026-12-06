@@ -1,0 +1,28 @@
+{
+  "cli_version": "0.9.0",
+  "checkpoint_id": "01M96NM5DJMXBKT9R2NVBJKZ5J",
+  "strategy": "manual-commit",
+  "branch": "feat/medication-request-mobile",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "src/components/templates/dental-chart.tsx",
+    "src/components/templates/medication-request/model.ts",
+    "src/lib/random-id.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 76,
+    "cache_creation_tokens": 41014,
+    "cache_read_tokens": 7640251,
+    "output_tokens": 26928,
+    "api_call_count": 35
+  }
+}

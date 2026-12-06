@@ -1,0 +1,9 @@
+why medication request page shows blank in mobile? when checikg actual localhost
+
+---
+
+when i enter day in range of fays, and typed the to day, and press  set submiy button, it only closes keyboard, its not setting the action. fix, it wherevr applicable
+
+---
+
+add both to PR #95 and push
