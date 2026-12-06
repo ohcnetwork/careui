@@ -10,6 +10,8 @@ import {
   Syringe,
 } from "lucide-react";
 
+import { randomId } from "@/lib/random-id";
+
 // ─── Data ─────────────────────────────────────────────────────────────────────
 
 export interface DoseLine {
@@ -534,7 +536,7 @@ export const REQUESTERS = [
   },
 ];
 
-export const uid = () => `med-${crypto.randomUUID()}`;
+export const uid = () => `med-${randomId()}`;
 
 export function parseDosage(dosage: string) {
   const match = dosage.trim().match(/^(\d+\/\d*|\d+(?:\.\d*)?|\.\d*)?\s*(.*)$/);

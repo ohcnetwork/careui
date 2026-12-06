@@ -95,6 +95,7 @@ import {
   updateFinding,
 } from "@/lib/dental-chart/dental-chart-model";
 import { TOOTH_GEOMETRY } from "@/lib/dental-chart/dental-chart-geometry";
+import { randomId } from "@/lib/random-id";
 
 type VisitView = "today" | "previous";
 type ChartFilter = "all" | FindingStatus;
@@ -608,7 +609,7 @@ export function DentalChartTemplate() {
         cfg: config,
         visit: DEMO_TODAY,
         by: DEMO_CLINICIAN,
-        newId: () => crypto.randomUUID(),
+        newId: randomId,
       }
     );
     if (!result.applied.length) {
