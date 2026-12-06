@@ -1,0 +1,1 @@
+Now add teh mobile version for medication request, jut liek the functionality you have added for the diagnosis.
