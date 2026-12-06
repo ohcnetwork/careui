@@ -1,0 +1,23 @@
+See the dose navigation feels non intuitive, if it grows horizontally, the add dose would hiden. and its confusing that which dose we are editing. also when we add dosage, the more details are below the add dosage button. you need to rethink, how intuitively put that, as per how the doctor thinks and neede practicality. the more details are not always needed, but the Notes they use frequently/ think and rework
+
+---
+
+yes, make desktop copy the previous dose too.
+Also check that the gap between chevron and delte looka bit crossclickable, ned better methid. also the Add dose button feels off that it doesnt follow the careUI's design language
+
+---
+
+needs better arrangement for this
+
+---
+
+yes, fix the authored on field too, 
+And still feels somethig i off here. ma  becoe cross click
+
+---
+
+i liked the idea, b the add dose button should be careUi;' standared button, as in lates, dot ignore th timeline style.
+
+---
+
+need t folow the grid system, etter alignment
