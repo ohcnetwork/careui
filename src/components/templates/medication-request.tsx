@@ -2,6 +2,7 @@ import * as React from "react";
 import type { ColumnDef, Row } from "@tanstack/react-table";
 import { format } from "date-fns";
 import type { DateRange } from "react-day-picker";
+import { toast } from "sonner";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -11,21 +12,15 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  CircleDot,
   CircleMinus,
   ClipboardList,
   Folder,
   History,
   ListFilter,
-  Package,
   Pill,
-  PillBottle,
   Plus,
   Search,
-  Salad,
-  ShieldPlus,
   Star,
-  Syringe,
   Trash2,
   X,
 } from "lucide-react";
@@ -102,656 +97,70 @@ import {
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
+import { SectionTitle } from "@/components/ui/typography";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
-// ─── Data ─────────────────────────────────────────────────────────────────────
-
-interface DoseLine {
-  id: string;
-  dosage: string;
-  schedule: string | null;
-  duration: string | null;
-  instructions: string[];
-  route: string;
-  site: string | null;
-  method: string | null;
-  asNeeded: boolean;
-  prnReasons: string[];
-}
-
-interface MedicationRequest {
-  id: string;
-  medicine: string;
-  doses: DoseLine[];
-  note: string;
-  intent: string;
-  authoredOn: string;
-  requester: string | null;
-}
-
-interface MedicationOptionsTarget {
-  medicationId: string;
-  doseId: string;
-}
-
-interface DuplicateMedicationNotice {
-  medicationId: string;
-  token: string;
-  visible: boolean;
-}
-
-interface VaccinationRequest {
-  id: string;
-  vaccine: string;
-  dose: string;
-  doseAmount: string;
-  route: string;
-  site: string;
-  plannedDate: string;
-  indication: string;
-}
-
-const SCHEDULES = [
-  { value: "1-0-1", description: "Twice a day" },
-  { value: "1-1-1", description: "Thrice a day" },
-  { value: "1-0-0", description: "Morning only" },
-  { value: "0-0-1", description: "Night only" },
-  { value: "0-1-0", description: "Noon only" },
-  { value: "1-1-0", description: "Morning & Noon" },
-  { value: "0-1-1", description: "Noon & Night" },
-  { value: "1-1-1-1", description: "Four times a day" },
-  { value: "SOS", description: "As needed" },
-  { value: "STAT", description: "Immediately" },
-  { value: "QD", description: "Once a day" },
-  { value: "QOD", description: "Alternate days" },
-  { value: "Q6H", description: "Every 6 hours" },
-  { value: "Q8H", description: "Every 8 hours" },
-  { value: "Q12H", description: "Every 12 hours" },
-  { value: "BED", description: "0-0-1" },
-  { value: "WK", description: "Weekly" },
-];
-
-const SCHEDULE_VALUES = SCHEDULES.map((schedule) => schedule.value);
-const SCHEDULE_DESCRIPTIONS = new Map(
-  SCHEDULES.map((schedule) => [schedule.value, schedule.description])
-);
-
-const PRN_SCHEDULE = "SOS";
-
-function getPrimaryShortcutModifier(): "Meta" | "Control" {
-  if (typeof navigator === "undefined") return "Control";
-  return /Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "Meta" : "Control";
-}
-
-const PRN_REASONS = [
-  "Chronic nontraumatic intracranial subdural haematoma",
-  "Adenosine deaminase 2 deficiency",
-  "Malignant melanoma of skin of left wrist",
-  "Small bowel enteroscopy normal",
-  "Renal scarring due to vesicoureteral reflux",
-  "Venous ulcer of toe of left foot",
-  "Acquired arteriovenous malformation of vascular structure of gastrointestinal tract",
-  "Chronic respiratory failure due to obstructive sleep apnoea",
-  "Venous ulcer of left ankle",
-  "Pain",
-  "Fever",
-  "Nausea and vomiting",
-  "Breathlessness",
-  "Anxiety",
-  "Insomnia",
-];
-
-const DEFAULT_FAVORITE_PRN_REASONS = ["Pain", "Fever", "Nausea and vomiting"];
-
-const DURATIONS = [
-  "3 days",
-  "5 days",
-  "7 days",
-  "10 days",
-  "14 days",
-  "1 month",
-];
-
-const DURATION_UNITS = ["hour", "day", "week", "month", "year"];
-
-const DAY_RANGE_PATTERN = /^Day (\d+)–(\d+)$/;
-
-const DOSE_UNITS = [
-  "tablets",
-  "gram",
-  "milligram",
-  "microgram",
-  "milliliter",
-  "drop",
-  "international unit",
-  "count",
-];
-
-const INSTRUCTIONS = [
-  "Before food",
-  "After food",
-  "With food",
-  "At bedtime",
-  "Until symptoms improve",
-  "Until next appointment",
-  "Take on an empty stomach",
-  "Use with caution",
-  "Then stop",
-  "Until finished",
-  "Follow directions",
-  "Then discontinue",
-  "Until gone",
-  "To be spread thinly",
-  "Avoid alcohol",
-  "Only if the tablet is suitable for splitting",
-];
-
-const DEFAULT_FAVORITE_INSTRUCTIONS = [
-  "After food",
-  "Before food",
-  "At bedtime",
-];
-
-const ROUTES = [
-  "Oral",
-  "Intravenous",
-  "Intramuscular",
-  "Subcutaneous",
-  "Sublingual",
-];
-
-const MEDICATION_SITES = [
-  "Left arm",
-  "Right arm",
-  "Left deltoid",
-  "Right deltoid",
-  "Left thigh",
-  "Right thigh",
-];
-
-const ADMINISTRATION_METHODS = [
-  "Swallow",
-  "Dissolve under the tongue",
-  "IV push over 30 seconds",
-  "IV infusion",
-  "Injection",
-];
-
-const MEDICATION_INTENTS = [
-  "Proposal",
-  "Plan",
-  "Order",
-  "Original Order",
-  "Reflex Order",
-  "Filler Order",
-  "Instance Order",
-];
-
-const MEDICINE_CATALOG = [
-  "Amlodipine 5 mg oral tablet",
-  "Paracetamol 650 mg oral tablet",
-  "Amoxicillin 500 mg + clavulanic acid 125 mg oral tablet",
-  "Pantoprazole 40 mg oral tablet",
-  "Ondansetron 4 mg oral tablet",
-  "Metformin 500 mg oral tablet",
-  "Atorvastatin 10 mg oral tablet",
-  "Cetirizine 10 mg oral tablet",
-  "Prednisolone 10 mg oral tablet",
-  "Telmisartan 40 mg oral tablet",
-  "Cefixime 200 mg oral tablet",
-  "Levothyroxine sodium 50 microgram oral tablet",
-];
-
-type MedicationSource = "Personal" | "Formulary" | "Org" | "Catalog";
-type MedicationProductType =
-  | "Medication"
-  | "Nutritional Product"
-  | "Consumable";
-type MedicationForm =
-  | "tablet"
-  | "capsule"
-  | "sachet"
-  | "powder"
-  | "medicalDevice"
-  | "protectiveEquipment";
-
-const MEDICATION_FORM_ICONS = {
-  tablet: CircleDot,
-  capsule: Pill,
-  sachet: Package,
-  powder: Salad,
-  medicalDevice: Syringe,
-  protectiveEquipment: ShieldPlus,
-} satisfies Record<MedicationForm, typeof CircleDot>;
-
-const MEDICATION_PRODUCT_TYPE_ICONS = {
-  Medication: PillBottle,
-  "Nutritional Product": Salad,
-  Consumable: Package,
-} satisfies Record<MedicationProductType, typeof CircleDot>;
-
-const MEDICATION_PRODUCT_TYPES: MedicationProductType[] = [
-  "Medication",
-  "Nutritional Product",
-  "Consumable",
-];
-
-interface MedicationCatalogItem {
-  medicine: string;
-  title: string;
-  detail?: string;
-  source: MedicationSource;
-  productType: MedicationProductType;
-  form: MedicationForm;
-  category: string;
-  starred?: boolean;
-  frequent?: boolean;
-}
-
-const MEDICATION_PICKER_ITEMS: MedicationCatalogItem[] = [
-  {
-    medicine: MEDICINE_CATALOG[0],
-    title: MEDICINE_CATALOG[0],
-    detail: "Amlodipine 5 mg",
-    source: "Personal",
-    productType: "Medication",
-    form: "tablet",
-    category: "Cardiovascular",
-    starred: true,
-  },
-  {
-    medicine: MEDICINE_CATALOG[1],
-    title: MEDICINE_CATALOG[1],
-    detail: "Paracetamol 650 mg",
-    source: "Formulary",
-    productType: "Medication",
-    form: "tablet",
-    category: "Analgesics",
-    starred: true,
-  },
-  {
-    medicine: "Oral rehydration salts sachet",
-    title: "Oral rehydration salts sachet",
-    source: "Catalog",
-    productType: "Nutritional Product",
-    form: "sachet",
-    category: "Oral rehydration",
-    starred: true,
-  },
-  {
-    medicine: "IV cannula 18G",
-    title: "IV cannula 18G",
-    source: "Catalog",
-    productType: "Consumable",
-    form: "medicalDevice",
-    category: "Medical devices",
-    starred: true,
-  },
-  {
-    medicine: "Nitrile gloves (M)",
-    title: "Nitrile gloves (M)",
-    source: "Org",
-    productType: "Consumable",
-    form: "protectiveEquipment",
-    category: "Protective equipment",
-    frequent: true,
-  },
-  {
-    medicine: MEDICINE_CATALOG[2],
-    title: MEDICINE_CATALOG[2],
-    detail: "Amoxicillin 500 mg + clavulanic acid 125 mg",
-    source: "Formulary",
-    productType: "Medication",
-    form: "tablet",
-    category: "Antibiotics",
-    frequent: true,
-  },
-  {
-    medicine: "Oral nutritional supplement powder",
-    title: "Oral nutritional supplement powder",
-    source: "Personal",
-    productType: "Nutritional Product",
-    form: "powder",
-    category: "Nutritional supplements",
-    frequent: true,
-  },
-  {
-    medicine: "Surgical mask",
-    title: "Surgical mask",
-    source: "Formulary",
-    productType: "Consumable",
-    form: "protectiveEquipment",
-    category: "Protective equipment",
-    frequent: true,
-  },
-  {
-    medicine: "Paracetamol 500 mg oral tablet",
-    title: "Dolo 500",
-    detail: "Paracetamol 500 mg tablets",
-    source: "Formulary",
-    productType: "Medication",
-    form: "tablet",
-    category: "Analgesics",
-    frequent: true,
-  },
-  {
-    medicine: "Gabapentin + nortriptyline oral tablet",
-    title: "Gabanyl NT 100",
-    detail: "Gabapentin + Nortriptyline tablets",
-    source: "Formulary",
-    productType: "Medication",
-    form: "tablet",
-    category: "Neuropathic pain",
-  },
-  {
-    medicine: MEDICINE_CATALOG[3],
-    title: MEDICINE_CATALOG[3],
-    detail: "Pantoprazole 40 mg",
-    source: "Personal",
-    productType: "Medication",
-    form: "tablet",
-    category: "Gastro",
-  },
-  {
-    medicine: MEDICINE_CATALOG[4],
-    title: MEDICINE_CATALOG[4],
-    detail: "Ondansetron 4 mg",
-    source: "Formulary",
-    productType: "Medication",
-    form: "tablet",
-    category: "Gastro",
-  },
-  {
-    medicine: MEDICINE_CATALOG[5],
-    title: MEDICINE_CATALOG[5],
-    detail: "Metformin 500 mg",
-    source: "Formulary",
-    productType: "Medication",
-    form: "tablet",
-    category: "Diabetes",
-  },
-  {
-    medicine: MEDICINE_CATALOG[6],
-    title: MEDICINE_CATALOG[6],
-    detail: "Atorvastatin 10 mg",
-    source: "Personal",
-    productType: "Medication",
-    form: "tablet",
-    category: "Cardiovascular",
-  },
-  {
-    medicine: MEDICINE_CATALOG[7],
-    title: MEDICINE_CATALOG[7],
-    detail: "Cetirizine 10 mg",
-    source: "Catalog",
-    productType: "Medication",
-    form: "tablet",
-    category: "Allergy",
-  },
-  {
-    medicine: MEDICINE_CATALOG[8],
-    title: MEDICINE_CATALOG[8],
-    detail: "Prednisolone 10 mg",
-    source: "Formulary",
-    productType: "Medication",
-    form: "tablet",
-    category: "Corticosteroids",
-    frequent: true,
-  },
-  {
-    medicine: MEDICINE_CATALOG[9],
-    title: MEDICINE_CATALOG[9],
-    detail: "Telmisartan 40 mg",
-    source: "Formulary",
-    productType: "Medication",
-    form: "tablet",
-    category: "Cardiovascular",
-  },
-  {
-    medicine: MEDICINE_CATALOG[10],
-    title: MEDICINE_CATALOG[10],
-    detail: "Cefixime 200 mg",
-    source: "Formulary",
-    productType: "Medication",
-    form: "tablet",
-    category: "Antibiotics",
-  },
-  {
-    medicine: MEDICINE_CATALOG[11],
-    title: MEDICINE_CATALOG[11],
-    detail: "Levothyroxine sodium 50 microgram",
-    source: "Formulary",
-    productType: "Medication",
-    form: "tablet",
-    category: "Thyroid",
-  },
-];
-
-interface MedicationProductCategory {
-  productType: MedicationProductType;
-  category: string;
-}
-
-const MEDICATION_PRODUCT_CATEGORIES: MedicationProductCategory[] =
-  MEDICATION_PRODUCT_TYPES.flatMap((productType) =>
-    Array.from(
-      new Set(
-        MEDICATION_PICKER_ITEMS.filter(
-          (item) => item.productType === productType
-        ).map((item) => item.category)
-      ),
-      (category) => ({ productType, category })
-    )
-  );
-
-function productCategoryKey(
-  productType: MedicationProductType,
-  category: string
-) {
-  return `${productType}::${category}`;
-}
-
-const PRODUCT_TYPE_FILTER_GROUP = "__product_type_filters__";
-const PRODUCT_CATEGORY_FILTER_GROUP = "__product_category_filters__";
-const FILTER_TYPE_PREFIX = "filter-type::";
-const FILTER_CATEGORY_PREFIX = "filter-category::";
-
-const PICKER_ITEM_BY_MEDICINE = new Map(
-  MEDICATION_PICKER_ITEMS.map((item) => [item.medicine, item])
-);
-
-const MEDICATION_SOURCES = [
-  "All",
-  "Personal",
-  "Formulary",
-  "Org",
-  "Catalog",
-] as const;
-
-const VACCINES = [
-  "Influenza vaccine (inactivated)",
-  "COVID-19 vaccine",
-  "Tdap vaccine",
-  "Hepatitis B vaccine",
-  "HPV vaccine (9-valent)",
-  "MMR vaccine",
-  "Varicella vaccine",
-  "Pneumococcal conjugate vaccine",
-];
-
-const VACCINE_DOSES = [
-  "Dose 1 of 1",
-  "Dose 1 of 2",
-  "Dose 1 of 3",
-  "Dose 2 of 2",
-  "Dose 2 of 3",
-  "Dose 3 of 3",
-  "Booster",
-];
-const VACCINE_ROUTES = ["Intramuscular", "Subcutaneous", "Oral", "Intranasal"];
-const VACCINE_SITES = [
-  "Left deltoid",
-  "Right deltoid",
-  "Left thigh",
-  "Right thigh",
-  "Oral",
-  "Intranasal",
-];
-
-const REQUESTERS = [
-  {
-    value: "lakshmi-mohan",
-    name: "Dr. Lakshmi Mohan",
-    initials: "LM",
-    avatarColor: "blue" as const,
-  },
-  {
-    value: "arjun-nair",
-    name: "Dr. Arjun Nair",
-    initials: "AN",
-    avatarColor: "teal" as const,
-  },
-  {
-    value: "fatima-begum",
-    name: "Dr. Fatima Begum",
-    initials: "FB",
-    avatarColor: "rose" as const,
-  },
-];
-
-const uid = () => `med-${crypto.randomUUID()}`;
-
-function parseDosage(dosage: string) {
-  const match = dosage.trim().match(/^(\d+\/\d*|\d+(?:\.\d*)?|\.\d*)?\s*(.*)$/);
-  const amount = match?.[1] ?? "";
-  const rawUnit = match?.[2]?.toLowerCase() ?? "";
-  const unit =
-    DOSE_UNITS.find(
-      (option) => option === rawUnit || option.replace(/s$/, "") === rawUnit
-    ) ?? rawUnit;
-  return { amount, unit };
-}
-
-function formatDosage(amount: string, unit: string) {
-  return [amount.trim(), unit].filter(Boolean).join(" ");
-}
-
-function createDose(overrides: Partial<DoseLine> = {}): DoseLine {
-  return {
-    id: uid(),
-    dosage: "1 Tablet",
-    schedule: null,
-    duration: null,
-    instructions: [],
-    route: "Oral",
-    site: null,
-    method: null,
-    asNeeded: false,
-    prnReasons: [],
-    ...overrides,
-  };
-}
-
-function createMedication(
-  medicine: string,
-  overrides: Partial<Omit<MedicationRequest, "id" | "medicine">> = {}
-): MedicationRequest {
-  return {
-    id: uid(),
-    medicine,
-    doses: [createDose()],
-    note: "",
-    intent: "Order",
-    authoredOn: format(new Date(), "yyyy-MM-dd'T'HH:mm"),
-    requester: null,
-    ...overrides,
-  };
-}
-
-const INITIAL_NOTE =
-  "Medication initiated after discussing benefits and risks with the patient.";
-
-function createInitialData(): MedicationRequest[] {
-  return [
-    createMedication(MEDICINE_CATALOG[1], { note: INITIAL_NOTE }),
-    createMedication(MEDICINE_CATALOG[2], {
-      doses: [
-        createDose({ instructions: ["After food", "Follow directions"] }),
-      ],
-    }),
-    createMedication(MEDICINE_CATALOG[3], { note: INITIAL_NOTE }),
-    createMedication(MEDICINE_CATALOG[8], {
-      note: "Take in the morning with food as directed. Follow the tapering schedule, reducing the dose on the specified dates. Do not change or stop the medication.",
-      doses: [
-        createDose({
-          dosage: "3 tablets",
-          schedule: "1-0-0",
-          duration: "Day 1–3",
-        }),
-        createDose({
-          dosage: "2 tablets",
-          schedule: "1-0-0",
-          duration: "Day 4–6",
-        }),
-        createDose({
-          dosage: "1 tablet",
-          schedule: "1-0-0",
-          duration: "Day 7–9",
-        }),
-        createDose({
-          dosage: "1/2 tablet",
-          schedule: "1-0-0",
-          duration: "Day 10–12",
-          instructions: ["Only if the tablet is suitable for splitting"],
-        }),
-      ],
-    }),
-  ];
-}
+import {
+  type DoseLine,
+  type MedicationRequest,
+  type MedicationOptionsTarget,
+  type DuplicateMedicationNotice,
+  type VaccinationRequest,
+  SCHEDULE_VALUES,
+  SCHEDULE_DESCRIPTIONS,
+  PRN_SCHEDULE,
+  getPrimaryShortcutModifier,
+  PRN_REASONS,
+  DURATIONS,
+  DURATION_UNITS,
+  DAY_RANGE_PATTERN,
+  DOSE_UNITS,
+  INSTRUCTIONS,
+  ROUTES,
+  MEDICATION_SITES,
+  ADMINISTRATION_METHODS,
+  MEDICATION_INTENTS,
+  type MedicationSource,
+  type MedicationProductType,
+  MEDICATION_FORM_ICONS,
+  MEDICATION_PRODUCT_TYPE_ICONS,
+  MEDICATION_PRODUCT_TYPES,
+  MEDICATION_PICKER_ITEMS,
+  MEDICATION_PRODUCT_CATEGORIES,
+  productCategoryKey,
+  PRODUCT_TYPE_FILTER_GROUP,
+  PRODUCT_CATEGORY_FILTER_GROUP,
+  FILTER_TYPE_PREFIX,
+  FILTER_CATEGORY_PREFIX,
+  PICKER_ITEM_BY_MEDICINE,
+  MEDICATION_SOURCES,
+  VACCINES,
+  VACCINE_DOSES,
+  VACCINE_ROUTES,
+  VACCINE_SITES,
+  REQUESTERS,
+  uid,
+  parseDosage,
+  formatDosage,
+  createDose,
+  nextDose,
+  unitForAmount,
+  createMedication,
+  type FavoritePicks,
+  type MedicationRequestState,
+  type StarredMedicines,
+  useMedicationRequestState,
+} from "./medication-request/model";
+import { MedicationRequestMobile } from "./medication-request/mobile";
 
 // ─── Grid actions ─────────────────────────────────────────────────────────────
-
-/** Starred and recently picked options shared by every cell of one picker type. */
-interface FavoritePicks {
-  favorites: string[];
-  toggleFavorite: (item: string) => void;
-  recents: string[];
-  recordRecents: (items: string[]) => void;
-}
-
-function useFavoritePicks(
-  initialFavorites: string[],
-  initialRecents: string[] = []
-): FavoritePicks {
-  const [favorites, setFavorites] = React.useState(initialFavorites);
-  const [recents, setRecents] = React.useState(initialRecents);
-  return React.useMemo(
-    () => ({
-      favorites,
-      toggleFavorite: (item) =>
-        setFavorites((current) =>
-          current.includes(item)
-            ? current.filter((entry) => entry !== item)
-            : [...current, item]
-        ),
-      recents,
-      recordRecents: (items) => {
-        if (!items.length) return;
-        setRecents((current) => [
-          ...items,
-          ...current.filter((entry) => !items.includes(entry)),
-        ]);
-      },
-    }),
-    [favorites, recents]
-  );
-}
 
 interface MedicationGridActions {
   openOptions: (
@@ -887,7 +296,7 @@ function DosageInput({
   const isFraction = /^\d+\/[1-9]\d*$/.test(amount);
   const hasAmount = amount.length > 0;
   const options = hasAmount
-    ? DOSE_UNITS.map((option) => `${amount} ${option}`)
+    ? DOSE_UNITS.map((option) => formatDosage(amount, option))
     : DOSE_UNITS;
   const selectedDosage = unit ? formatDosage(amount, unit) : null;
 
@@ -930,7 +339,9 @@ function DosageInput({
               aria-label={`Change dose unit from ${unit}`}
               showChevron={false}
             >
-              {unit === "international unit" ? "IU" : unit}
+              {unit === "international unit"
+                ? "IU"
+                : unitForAmount(amount, unit)}
             </ComboboxTrigger>
           )}
         </ComboboxInput>
@@ -2347,10 +1758,12 @@ function MedicationPicker({
   onSelect,
   defaultOpen = false,
   hasMedications = false,
+  starredMedicines,
 }: {
   onSelect: (medicine: string) => void;
   defaultOpen?: boolean;
   hasMedications?: boolean;
+  starredMedicines: StarredMedicines;
 }) {
   const fieldRef = React.useRef<HTMLDivElement>(null);
   const sourceFiltersRef = React.useRef<HTMLDivElement>(null);
@@ -2371,14 +1784,7 @@ function MedicationPicker({
   const [selectedSources, setSelectedSources] = React.useState<
     Set<(typeof MEDICATION_SOURCES)[number]>
   >(() => new Set(["All"]));
-  const [starred, setStarred] = React.useState(
-    () =>
-      new Set(
-        MEDICATION_PICKER_ITEMS.filter((item) => item.starred).map(
-          (item) => item.medicine
-        )
-      )
-  );
+  const { starred } = starredMedicines;
   const [favoriteAnnouncement, setFavoriteAnnouncement] = React.useState("");
 
   const focusFirstTypeFilterOption = () => {
@@ -2777,12 +2183,7 @@ function MedicationPicker({
     const item = PICKER_ITEM_BY_MEDICINE.get(medicine);
     if (!item) return;
     const willBeStarred = !starred.has(medicine);
-    setStarred((current) => {
-      const next = new Set(current);
-      if (next.has(medicine)) next.delete(medicine);
-      else next.add(medicine);
-      return next;
-    });
+    starredMedicines.toggle(medicine);
     setFavoriteAnnouncement(
       `${willBeStarred ? "Added" : "Removed"} ${item.title} ${willBeStarred ? "to" : "from"} favorites.`
     );
@@ -3617,12 +3018,21 @@ function VaccinationRequestExample() {
   );
 }
 
-// ─── Template ─────────────────────────────────────────────────────────────────
+// ─── Desktop grid ─────────────────────────────────────────────────────────────
 
-export function MedicationRequestTemplate() {
-  const [medications, setMedications] = React.useState(createInitialData);
-  const [requester, setRequester] = React.useState(REQUESTERS[0].value);
-  const [requestNote, setRequestNote] = React.useState("");
+/** Desktop: the keyboard-first prescription grid. */
+function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
+  const {
+    medications,
+    setMedications,
+    requester,
+    setRequester,
+    requestNote,
+    setRequestNote,
+    instructionPicks,
+    prnReasonPicks,
+    starredMedicines,
+  } = state;
   const [activeId, setActiveId] = React.useState<string | null>(null);
   const [duplicateNotice, setDuplicateNotice] =
     React.useState<DuplicateMedicationNotice | null>(null);
@@ -3634,11 +3044,6 @@ export function MedicationRequestTemplate() {
   const [durationFocusDoseId, focusDuration] = React.useState<string | null>(
     null
   );
-  const instructionPicks = useFavoritePicks(DEFAULT_FAVORITE_INSTRUCTIONS, [
-    "Until symptoms improve",
-    "Then stop",
-  ]);
-  const prnReasonPicks = useFavoritePicks(DEFAULT_FAVORITE_PRN_REASONS);
   const gridRef = React.useRef<HTMLDivElement>(null);
   const [optionsTarget, setOptionsTarget] =
     React.useState<MedicationOptionsTarget | null>(null);
@@ -3649,7 +3054,7 @@ export function MedicationRequestTemplate() {
       setMedications((prev) =>
         prev.map((m) => (m.id === medId ? update(m) : m))
       ),
-    []
+    [setMedications]
   );
 
   const setDoseRowHeight = React.useCallback(
@@ -3683,17 +3088,12 @@ export function MedicationRequestTemplate() {
           doses: m.doses.map((d) => (d.id === doseId ? { ...d, ...patch } : d)),
         })),
       addDose: (medId) => {
-        const dose = createDose({ dosage: "" });
-        setFocusDose({ id: dose.id });
+        // Built inside the update so it copies the latest last dose.
+        const { id } = createDose();
+        setFocusDose({ id });
         updateMedication(medId, (m) => ({
           ...m,
-          doses: [
-            ...m.doses,
-            {
-              ...dose,
-              dosage: parseDosage(m.doses.at(-1)?.dosage ?? "").unit,
-            },
-          ],
+          doses: [...m.doses, { ...nextDose(m.doses.at(-1)), id }],
         }));
       },
       removeDose: (medId, doseId) =>
@@ -3715,6 +3115,7 @@ export function MedicationRequestTemplate() {
     }),
     [
       updateMedication,
+      setMedications,
       activeId,
       duplicateNotice,
       doseRowHeights,
@@ -3820,231 +3221,267 @@ export function MedicationRequestTemplate() {
 
   return (
     <MedicationGridContext.Provider value={actions}>
-      <TooltipProvider delay={150}>
-        <Card className="overflow-visible">
-          <CardHeader>
-            <CardTitle>
-              Advice medicine{" "}
-              <span className="text-destructive" aria-hidden="true">
-                *
-              </span>
-            </CardTitle>
-            <CardDescription>
-              {medications.length}{" "}
-              {medications.length === 1 ? "medicine" : "medicines"} in this
-              request
-            </CardDescription>
-            <CardAction className="flex flex-wrap justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-label="Medication history"
-              >
-                <History />
-                <span className="hidden sm:inline">Medication history</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-label="Template"
-              >
-                <ClipboardList />
-                <span className="hidden sm:inline">Template</span>
-              </Button>
-            </CardAction>
-          </CardHeader>
+      <Card className="overflow-visible">
+        <CardHeader>
+          <CardTitle>
+            Advice medicine{" "}
+            <span className="text-destructive" aria-hidden="true">
+              *
+            </span>
+          </CardTitle>
+          <CardDescription>
+            {medications.length}{" "}
+            {medications.length === 1 ? "medicine" : "medicines"} in this
+            request
+          </CardDescription>
+          <CardAction className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label="Medication history"
+            >
+              <History />
+              <span className="hidden sm:inline">Medication history</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label="Template"
+            >
+              <ClipboardList />
+              <span className="hidden sm:inline">Template</span>
+            </Button>
+          </CardAction>
+        </CardHeader>
 
-          <CardContent className="flex flex-col gap-4">
-            {medications.length === 0 ? (
-              <Empty className="border p-8">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Pill aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>No medicines added</EmptyTitle>
-                  <EmptyDescription>
-                    Search below to add a medicine, or start from a template or
-                    medication history.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <>
-                <div
-                  ref={gridRef}
-                  onFocusCapture={(event) => {
-                    if (!(event.target instanceof Element)) return;
-                    if (
-                      event.target.closest("[data-medication-note-preview]")
-                    ) {
-                      return;
-                    }
-                    const medicationId = event.target.closest<HTMLElement>(
+        <CardContent className="flex flex-col gap-4">
+          {medications.length === 0 ? (
+            <Empty className="border p-8">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Pill aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>No medicines added</EmptyTitle>
+                <EmptyDescription>
+                  Search below to add a medicine, or start from a template or
+                  medication history.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <>
+              <div
+                ref={gridRef}
+                onFocusCapture={(event) => {
+                  if (!(event.target instanceof Element)) return;
+                  if (event.target.closest("[data-medication-note-preview]")) {
+                    return;
+                  }
+                  const medicationId = event.target.closest<HTMLElement>(
+                    "[data-medication-row-id]"
+                  )?.dataset.medicationRowId;
+                  if (medicationId) setActiveId(medicationId);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "Tab" ||
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    !gridRef.current?.contains(event.target as Node)
+                  ) {
+                    return;
+                  }
+                  const order = gridTabOrder(gridRef.current);
+                  const index = order.indexOf(event.target as HTMLElement);
+                  if (index === -1) return;
+                  const next = order[index + (event.shiftKey ? -1 : 1)];
+                  if (next) {
+                    event.preventDefault();
+                    next.focus();
+                    return;
+                  }
+                  // At either end, hand off from the DOM edge so the browser leaves the grid naturally.
+                  const domOrder = focusableIn(gridRef.current);
+                  domOrder[event.shiftKey ? 0 : domOrder.length - 1]?.focus();
+                }}
+                onClick={(event) => {
+                  const target = event.target as Element;
+                  const cell = target.closest("td");
+                  if (!cell || !event.currentTarget.contains(cell)) return;
+                  const medicationRow = cell?.closest("tbody");
+                  const medicationId =
+                    medicationRow?.querySelector<HTMLElement>(
                       "[data-medication-row-id]"
                     )?.dataset.medicationRowId;
-                    if (medicationId) setActiveId(medicationId);
-                  }}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key !== "Tab" ||
-                      event.altKey ||
-                      event.ctrlKey ||
-                      event.metaKey ||
-                      !gridRef.current?.contains(event.target as Node)
-                    ) {
-                      return;
-                    }
-                    const order = gridTabOrder(gridRef.current);
-                    const index = order.indexOf(event.target as HTMLElement);
-                    if (index === -1) return;
-                    const next = order[index + (event.shiftKey ? -1 : 1)];
-                    if (next) {
-                      event.preventDefault();
-                      next.focus();
-                      return;
-                    }
-                    // At either end, hand off from the DOM edge so the browser leaves the grid naturally.
-                    const domOrder = focusableIn(gridRef.current);
-                    domOrder[event.shiftKey ? 0 : domOrder.length - 1]?.focus();
-                  }}
-                  onClick={(event) => {
-                    const target = event.target as Element;
-                    const cell = target.closest("td");
-                    if (!cell || !event.currentTarget.contains(cell)) return;
-                    const medicationRow = cell?.closest("tbody");
-                    const medicationId =
-                      medicationRow?.querySelector<HTMLElement>(
-                        "[data-medication-row-id]"
-                      )?.dataset.medicationRowId;
-                    if (medicationId) setActiveId(medicationId);
-                    if (cell?.hasAttribute("rowspan")) {
-                      medicationRow
-                        ?.querySelector<HTMLInputElement>("input")
-                        ?.focus();
-                      return;
-                    }
-                    if (
-                      target.closest(
-                        'input, button, textarea, select, a, [role="combobox"], [contenteditable="true"]'
-                      )
-                    ) {
-                      return;
-                    }
-                    const doseCell =
-                      target.closest("[data-dose-row-id]") ?? cell;
-                    const control = doseCell.querySelector<HTMLElement>(
-                      'input:not([type="hidden"]), button, textarea, select'
-                    );
-                    control?.focus();
-                    control?.click();
-                  }}
-                >
-                  <DataTable
-                    columns={columns}
-                    data={medications}
-                    hideToolbar
-                    cellBorder
-                    dense={false}
-                    defaultExpanded={true}
-                    className={gridClassName}
-                    renderExpandedRow={(row) => (
-                      <div data-medication-row-id={row.original.id}>
-                        <NoteRow
-                          key={row.original.id}
-                          medication={row.original}
-                        />
-                      </div>
-                    )}
-                  />
-                </div>
+                  if (medicationId) setActiveId(medicationId);
+                  if (cell?.hasAttribute("rowspan")) {
+                    medicationRow
+                      ?.querySelector<HTMLInputElement>("input")
+                      ?.focus();
+                    return;
+                  }
+                  if (
+                    target.closest(
+                      'input, button, textarea, select, a, [role="combobox"], [contenteditable="true"]'
+                    )
+                  ) {
+                    return;
+                  }
+                  const doseCell = target.closest("[data-dose-row-id]") ?? cell;
+                  const control = doseCell.querySelector<HTMLElement>(
+                    'input:not([type="hidden"]), button, textarea, select'
+                  );
+                  control?.focus();
+                  control?.click();
+                }}
+              >
+                <DataTable
+                  columns={columns}
+                  data={medications}
+                  hideToolbar
+                  cellBorder
+                  dense={false}
+                  defaultExpanded={true}
+                  className={gridClassName}
+                  renderExpandedRow={(row) => (
+                    <div data-medication-row-id={row.original.id}>
+                      <NoteRow
+                        key={row.original.id}
+                        medication={row.original}
+                      />
+                    </div>
+                  )}
+                />
+              </div>
 
-                <div className="grid gap-4 md:grid-cols-[minmax(0,18rem)_1fr]">
-                  <Field>
-                    <FieldLabel htmlFor="medication-requester">
-                      Requester for all entries
-                    </FieldLabel>
-                    <Select
-                      value={requester}
-                      onValueChange={(value) => value && setRequester(value)}
-                    >
-                      <SelectTrigger
-                        id="medication-requester"
-                        className="w-full"
-                      >
-                        <SelectValue>
-                          {activeRequester && (
-                            <>
-                              <Avatar size="sm">
-                                <AvatarFallback
-                                  color={activeRequester.avatarColor}
-                                >
-                                  {activeRequester.initials}
-                                </AvatarFallback>
-                              </Avatar>
-                              {activeRequester.name}
-                            </>
-                          )}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent alignItemWithTrigger={false}>
-                        {REQUESTERS.map((person) => (
-                          <SelectItem key={person.value} value={person.value}>
+              <div className="grid gap-4 md:grid-cols-[minmax(0,18rem)_1fr]">
+                <Field>
+                  <FieldLabel htmlFor="medication-requester">
+                    Requester for all entries
+                  </FieldLabel>
+                  <Select
+                    value={requester}
+                    onValueChange={(value) => value && setRequester(value)}
+                  >
+                    <SelectTrigger id="medication-requester" className="w-full">
+                      <SelectValue>
+                        {activeRequester && (
+                          <>
                             <Avatar size="sm">
-                              <AvatarFallback color={person.avatarColor}>
-                                {person.initials}
+                              <AvatarFallback
+                                color={activeRequester.avatarColor}
+                              >
+                                {activeRequester.initials}
                               </AvatarFallback>
                             </Avatar>
-                            {person.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="medication-request-note">
-                      Note
-                    </FieldLabel>
-                    <Input
-                      id="medication-request-note"
-                      placeholder="Add a note for the whole request"
-                      value={requestNote}
-                      onChange={(e) => setRequestNote(e.target.value)}
-                    />
-                  </Field>
-                </div>
-              </>
-            )}
-            <div
-              data-slot="medication-picker-sticky"
-              className="bg-card/95 sticky bottom-0 z-30 -mx-6 mt-auto border-t px-6 py-3 backdrop-blur"
-            >
-              {/* Remount when the list empties so the suggestions open again. */}
-              <MedicationPicker
-                key={medications.length === 0 ? "empty" : "filled"}
-                defaultOpen={medications.length === 0}
-                hasMedications={medications.length > 0}
-                onSelect={(medicine) => addMedicines([{ medicine }])}
-              />
-            </div>
-          </CardContent>
-        </Card>
-        <MedicationOptionsSheet
-          medications={medications}
-          target={optionsTarget}
-          onTargetChange={setOptionsTarget}
-          defaultRequester={requester}
-          onUpdate={(medicationId, patch) =>
-            updateMedication(medicationId, (medication) => ({
-              ...medication,
-              ...patch,
-            }))
-          }
-          returnFocusRef={optionsTriggerRef}
-        />
-        <VaccinationRequestExample />
-      </TooltipProvider>
+                            {activeRequester.name}
+                          </>
+                        )}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      {REQUESTERS.map((person) => (
+                        <SelectItem key={person.value} value={person.value}>
+                          <Avatar size="sm">
+                            <AvatarFallback color={person.avatarColor}>
+                              {person.initials}
+                            </AvatarFallback>
+                          </Avatar>
+                          {person.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="medication-request-note">
+                    Note
+                  </FieldLabel>
+                  <Input
+                    id="medication-request-note"
+                    placeholder="Add a note for the whole request"
+                    value={requestNote}
+                    onChange={(e) => setRequestNote(e.target.value)}
+                  />
+                </Field>
+              </div>
+            </>
+          )}
+          <div
+            data-slot="medication-picker-sticky"
+            className="bg-card/95 sticky bottom-0 z-30 -mx-6 mt-auto border-t px-6 py-3 backdrop-blur"
+          >
+            {/* Remount when the list empties so the suggestions open again. */}
+            <MedicationPicker
+              key={medications.length === 0 ? "empty" : "filled"}
+              defaultOpen={medications.length === 0}
+              hasMedications={medications.length > 0}
+              starredMedicines={starredMedicines}
+              onSelect={(medicine) => addMedicines([{ medicine }])}
+            />
+          </div>
+        </CardContent>
+      </Card>
+      <MedicationOptionsSheet
+        medications={medications}
+        target={optionsTarget}
+        onTargetChange={setOptionsTarget}
+        defaultRequester={requester}
+        onUpdate={(medicationId, patch) =>
+          updateMedication(medicationId, (medication) => ({
+            ...medication,
+            ...patch,
+          }))
+        }
+        returnFocusRef={optionsTriggerRef}
+      />
     </MedicationGridContext.Provider>
+  );
+}
+
+// ─── Template ─────────────────────────────────────────────────────────────────
+
+export function MedicationRequestTemplate() {
+  const isMobile = useIsMobile();
+  const state = useMedicationRequestState();
+
+  return (
+    <TooltipProvider delay={150}>
+      <div className="flex flex-col gap-12">
+        {isMobile ? (
+          <MedicationRequestMobile
+            state={state}
+            onBack={() => toast("Would return to the encounter overview")}
+            onSave={() => new Promise((resolve) => setTimeout(resolve, 600))}
+          />
+        ) : (
+          <MedicationRequestGrid state={state} />
+        )}
+
+        <section className="hidden flex-col gap-4 md:flex">
+          <div className="space-y-1">
+            <SectionTitle>Mobile preview</SectionTitle>
+            <p className="text-muted-foreground max-w-prose text-sm">
+              Below 768px the template switches to this layout on its own. It
+              shares state with the grid above. In this preview, drawers open
+              from the bottom of the window.
+            </p>
+          </div>
+          <div className="border-foreground/80 mx-auto h-[780px] w-[390px] overflow-hidden rounded-[2.75rem] border-[10px] shadow-xl">
+            <MedicationRequestMobile
+              state={state}
+              className="h-full"
+              onBack={() => toast("Would return to the encounter overview")}
+              onSave={() => new Promise((resolve) => setTimeout(resolve, 600))}
+            />
+          </div>
+        </section>
+
+        <VaccinationRequestExample />
+      </div>
+    </TooltipProvider>
   );
 }
