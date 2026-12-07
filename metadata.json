@@ -1,0 +1,26 @@
+{
+  "cli_version": "0.9.0",
+  "checkpoint_id": "01M97VAR8N9RBP0YPKS3AN6VHP",
+  "strategy": "manual-commit",
+  "branch": "feat/medication-request-mobile",
+  "checkpoints_count": 9,
+  "files_touched": [
+    "src/components/templates/medication-request/mobile.tsx"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 14,
+    "cache_creation_tokens": 16321,
+    "cache_read_tokens": 2243906,
+    "output_tokens": 6760,
+    "api_call_count": 7
+  }
+}
