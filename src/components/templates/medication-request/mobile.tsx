@@ -1,5 +1,12 @@
 import * as React from "react";
-import { format } from "date-fns";
+import {
+  addMonths,
+  differenceInCalendarDays,
+  format,
+  isSameMonth,
+  startOfDay,
+  startOfMonth,
+} from "date-fns";
 import type { DateRange } from "react-day-picker";
 import {
   ArrowLeftRight,
@@ -76,6 +83,7 @@ import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 
 import {
@@ -779,7 +787,14 @@ function DurationPanels({
   const [rangeEnd, setRangeEnd] = React.useState(
     () => value?.match(DAY_RANGE_PATTERN)?.[2] ?? ""
   );
-  const [dates, setDates] = React.useState<DateRange | undefined>();
+  // Fixed dates: a course usually starts today, so the next tap sets the end.
+  const [dates, setDates] = React.useState<DateRange>(() => ({
+    from: startOfDay(new Date()),
+  }));
+  const [dateEdge, setDateEdge] = React.useState<"from" | "to">("to");
+  const [shownMonth, setShownMonth] = React.useState(() =>
+    startOfMonth(new Date())
+  );
 
   const amount = Number(customAmount);
   const customValid = customAmount !== "" && amount > 0;
@@ -983,20 +998,173 @@ function DurationPanels({
           </div>
         )}
         {panel === "dates" && (
-          <Calendar
-            mode="range"
-            selected={dates}
-            onSelect={setDates}
-            className="mx-auto bg-transparent p-0"
+          <DateRangeFields
+            dates={dates}
+            edge={dateEdge}
+            month={shownMonth}
+            onEdgeChange={(edge) => {
+              setDateEdge(edge);
+              const date = dates[edge];
+              if (date) setShownMonth(startOfMonth(date));
+            }}
+            onMonthChange={setShownMonth}
+            onPick={(day) => {
+              if (dateEdge === "from") {
+                // A start after the end clears the end, to pick it again.
+                setDates({
+                  from: day,
+                  to: dates.to && dates.to < day ? undefined : dates.to,
+                });
+                setDateEdge("to");
+              } else {
+                setDates({ ...dates, to: day });
+              }
+            }}
           />
         )}
       </DrawerBody>
-      <DrawerFooter className="border-t">
-        <Button type="button" size="lg" disabled={!canSet} onClick={set}>
-          {setLabel}
-        </Button>
-      </DrawerFooter>
+      {panel === "dates" ? (
+        <DrawerFooter className="flex-row items-center gap-2 border-t">
+          <div aria-live="polite" className="min-w-0 flex-1 px-1">
+            <p className="truncate text-base font-medium">
+              {datesText ??
+                (dates.from ? format(dates.from, "d MMM") : "Pick dates")}
+            </p>
+            <p className="text-muted-foreground truncate text-sm">
+              {dates.from && dates.to
+                ? durationText(
+                    differenceInCalendarDays(dates.to, dates.from) + 1,
+                    "day"
+                  )
+                : "Now pick the end date"}
+            </p>
+          </div>
+          <Button type="button" size="lg" disabled={!canSet} onClick={set}>
+            Set
+          </Button>
+        </DrawerFooter>
+      ) : (
+        <DrawerFooter className="border-t">
+          <Button type="button" size="lg" disabled={!canSet} onClick={set}>
+            {setLabel}
+          </Button>
+        </DrawerFooter>
+      )}
     </>
+  );
+}
+
+/** Start and End as one choice: which date the next calendar tap sets. */
+const segmentClassName =
+  "data-pressed:border-primary data-pressed:bg-primary-50 dark:data-pressed:bg-primary-950/40 h-auto min-w-0 flex-1 flex-col items-start gap-0 px-3 py-2 text-left";
+
+/**
+ * Mobile start–end picker, laid out like Diagnosis's date panel (after
+ * care_fe): the two dates on top, month controls with touch-sized buttons,
+ * and a full-width calendar so each day is a large target. A course runs
+ * forward, so days before today (or before the start) can't be picked.
+ */
+function DateRangeFields({
+  dates,
+  edge,
+  month,
+  onEdgeChange,
+  onMonthChange,
+  onPick,
+}: {
+  dates: DateRange;
+  edge: "from" | "to";
+  month: Date;
+  onEdgeChange: (edge: "from" | "to") => void;
+  onMonthChange: (month: Date) => void;
+  onPick: (day: Date) => void;
+}) {
+  const today = startOfDay(new Date());
+  const thisMonth = startOfMonth(today);
+  const earliest = edge === "to" && dates.from ? dates.from : today;
+  return (
+    <div className="flex flex-col gap-2">
+      <ToggleGroup
+        aria-label="Date the calendar sets"
+        variant="outline"
+        spacing={1}
+        className="w-full"
+        value={[edge]}
+        onValueChange={(next) =>
+          next[0] && onEdgeChange(next[0] as "from" | "to")
+        }
+      >
+        {(["from", "to"] as const).map((which) => (
+          <ToggleGroupItem
+            key={which}
+            value={which}
+            className={segmentClassName}
+          >
+            <span className="text-muted-foreground text-xs">
+              {which === "from" ? "Start" : "End"}
+            </span>
+            <span
+              className={cn(
+                "text-base font-medium",
+                !dates[which] && "text-placeholder-foreground"
+              )}
+            >
+              {dates[which]
+                ? format(dates[which], "EEE, d MMM yyyy")
+                : "Pick a date"}
+            </span>
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <div className="flex items-center">
+        <p className="min-w-0 flex-1 truncate px-1 text-base font-medium">
+          {format(month, "MMMM yyyy")}
+        </p>
+        {!isSameMonth(month, today) && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="px-3"
+            onClick={() => onMonthChange(thisMonth)}
+          >
+            Today
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Previous month"
+          disabled={month <= thisMonth}
+          onClick={() => onMonthChange(addMonths(month, -1))}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Next month"
+          onClick={() => onMonthChange(addMonths(month, 1))}
+        >
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      </div>
+      {/* Taps go through onPick, so Start/End decides what a tap sets. */}
+      <Calendar
+        mode="range"
+        selected={dates}
+        onSelect={(_, day) => onPick(day)}
+        month={month}
+        onMonthChange={onMonthChange}
+        disabled={{ before: earliest }}
+        startMonth={thisMonth}
+        fixedWeeks
+        hideNavigation
+        classNames={{ month_caption: "hidden", root: "w-full" }}
+        className="bg-transparent p-0"
+      />
+    </div>
   );
 }
 
