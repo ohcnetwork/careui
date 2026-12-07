@@ -1243,10 +1243,11 @@ export function DiagnosisMobile({
               <Button
                 type="button"
                 variant="ghost"
-                className="text-primary mr-auto gap-0.5 px-2 text-base font-semibold no-underline"
+                size="lg"
+                className="mr-auto"
                 onClick={closeCard}
               >
-                <ChevronLeft aria-hidden="true" className="size-5" />
+                <ChevronLeft aria-hidden="true" data-icon="inline-start" />
                 All diagnoses
               </Button>
               <span className="text-muted-foreground px-1 text-sm whitespace-nowrap tabular-nums">
