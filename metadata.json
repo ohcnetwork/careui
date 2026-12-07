@@ -1,0 +1,29 @@
+{
+  "cli_version": "0.9.0",
+  "checkpoint_id": "01M98PNDMD5YMKM5V3V70TJNQZ",
+  "strategy": "manual-commit",
+  "branch": "feat/medication-request-mobile",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "public/registry/care-ui/context-menu/context-menu.json",
+    "public/registry/care-ui/hover-card/hover-card.json",
+    "public/registry/care-ui/menubar/menubar.json",
+    "public/registry/care-ui/tooltip/tooltip.json"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 30,
+    "cache_creation_tokens": 331802,
+    "cache_read_tokens": 3702269,
+    "output_tokens": 8045,
+    "api_call_count": 12
+  }
+}

@@ -1,0 +1,32 @@
+push it
+
+---
+
+write a proper prmompt to modify the medication request form in care_fe, with usng the existing available options, but need to improve teh Ui and UX as in trhe acreUI template,. need to keep the flow. no custom usage of values, colors, sizes etc, 
+write a proper prompt to deal with the mobile UX, and UI, intuitive, non repetative, unbreakable, keeping the existing components. 
+write the proper prompt
+
+---
+
+<pasted_content id="78eb">
+💡 You can now run: npx shadcn@latest add [component-name]
+
+❌ Registry drift detected. 9 file(s) differ from source:
+   - public/registry/care-ui/combobox/combobox.json
+   - public/registry/care-ui/context-menu/context-menu.json
+   - public/registry/care-ui/drawer/drawer.json
+   - public/registry/care-ui/dropdown-menu/dropdown-menu.json
+   - public/registry/care-ui/hover-card/hover-card.json
+   - public/registry/care-ui/menubar/menubar.json
+   - public/registry/care-ui/popover/popover.json
+   - public/registry/care-ui/select/select.json
+   - public/registry/care-ui/tooltip/tooltip.json
+
+The component source was changed without regenerating the registry.
+Fix: run `pnpm build:registry` and commit the updated JSON files.
+
+ ELIFECYCLE  Command failed with exit code 1.
+Error: Process completed with exit code 1.
+</pasted_content id="78eb">
+
+buld failed, fix it
