@@ -82,7 +82,7 @@ function PopoverContent({
         side={side}
         sideOffset={sideOffset}
         collisionAvoidance={collisionAvoidance}
-        className="isolate z-50"
+        className="isolate z-80"
       >
         <PopoverPrimitive.Popup
           ref={ref}
