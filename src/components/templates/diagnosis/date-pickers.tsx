@@ -17,6 +17,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
@@ -204,27 +205,44 @@ export interface OptionRow {
   heading?: string;
 }
 
+/**
+ * A heading above rows in a drawer list. Same type as an input's label
+ * (CareUI FieldLabel: text-sm, medium, snug), 4px above the first row.
+ */
+export const LIST_HEADING_CLASS =
+  "text-foreground pt-3 pb-1 text-sm leading-snug font-medium";
+
+/** The same heading style for CommandGroup headings in mobile search lists. */
+export const COMMAND_HEADING_CLASS =
+  "**:[[cmdk-group-heading]]:text-foreground **:[[cmdk-group-heading]]:text-sm **:[[cmdk-group-heading]]:leading-snug";
+
 /** Big-target radio rows. Tapping a row picks it; arrow keys move between rows. */
 export function OptionList({
   label,
+  showLabel = false,
   options,
   value,
   onSelect,
 }: {
   label: string;
+  /** Show the label above the rows, styled like an input's label. */
+  showLabel?: boolean;
   options: OptionRow[];
   value?: string;
   onSelect: (value: string) => void;
 }) {
+  const legendId = React.useId();
   const enabled = options.filter((option) => !option.disabled);
   const tabStop =
     enabled.find((option) => option.value === value)?.value ??
     enabled[0]?.value;
 
-  return (
+  const list = (
     <div
       role="radiogroup"
-      aria-label={label}
+      aria-label={showLabel ? undefined : label}
+      aria-labelledby={showLabel ? legendId : undefined}
+      data-slot={showLabel ? "radio-group" : undefined}
       className="flex flex-col gap-0.5"
       onKeyDown={(event) => {
         if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
@@ -254,16 +272,18 @@ export function OptionList({
           <React.Fragment key={option.value}>
             {option.separatorBefore && <Separator className="my-1.5" />}
             {option.heading && (
-              <p className="text-muted-foreground px-3 pt-3 pb-1 text-xs font-medium">
-                {option.heading}
-              </p>
+              <p className={LIST_HEADING_CLASS}>{option.heading}</p>
             )}
+            {/* Only the picked row is bordered, in CareUI's checked colours
+                (FieldLabel's Choice Card). The others keep a transparent
+                border, so picking doesn't shift anything. */}
             <Item
               asChild
               size="sm"
               className={cn(
-                "min-h-14 flex-nowrap text-left text-base",
-                checked && "bg-primary-50 dark:bg-primary-950/40",
+                "min-h-12 flex-nowrap text-left text-base",
+                checked &&
+                  "border-primary-600 bg-primary-50 text-primary-950 dark:border-primary-500/50 dark:bg-primary-950/70 dark:text-primary-300",
                 !option.disabled && "active:bg-muted",
                 option.disabled && "opacity-50"
               )}
@@ -276,7 +296,9 @@ export function OptionList({
                 tabIndex={option.value === tabStop ? 0 : -1}
                 onClick={() => onSelect(option.value)}
               >
-                <ItemContent className="min-w-0">
+                {/* Value and meaning share a line ("1-0-1  Twice a day");
+                    a long meaning wraps below. */}
+                <ItemContent className="min-w-0 flex-row flex-wrap items-baseline gap-x-2 gap-y-0">
                   <ItemTitle
                     className={cn(
                       "text-base font-medium",
@@ -314,6 +336,17 @@ export function OptionList({
         );
       })}
     </div>
+  );
+  if (!showLabel) return list;
+  // CareUI's labelled radio group: FieldSet + FieldLegend variant="label".
+  return (
+    <FieldSet className="gap-0">
+      {/* Same leading and gap as FieldLabel above an input. */}
+      <FieldLegend id={legendId} variant="label" className="mb-1 leading-snug">
+        {label}
+      </FieldLegend>
+      {list}
+    </FieldSet>
   );
 }
 

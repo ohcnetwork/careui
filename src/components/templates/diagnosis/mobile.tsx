@@ -9,7 +9,6 @@ import {
   History,
   Lock,
   MoreHorizontal,
-  Plus,
   Star,
   Stethoscope,
   Trash2,
@@ -26,6 +25,12 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Drawer,
   DrawerBody,
@@ -49,7 +54,6 @@ import {
   Item,
   ItemContent,
   ItemDescription,
-  ItemGroup,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
@@ -61,7 +65,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 import { endDateChoice, onsetChoice } from "./choices";
-import { DatePresetList, OptionList } from "./date-pickers";
+import {
+  COMMAND_HEADING_CLASS,
+  DatePresetList,
+  LIST_HEADING_CLASS,
+  OptionList,
+} from "./date-pickers";
 import { DateRangePanel } from "./date-range-panel";
 import {
   type ClinicalStatus,
@@ -121,7 +130,6 @@ type DrawerState =
     }
   | { kind: "verification"; id: string }
   | { kind: "site"; id: string }
-  | { kind: "actions"; id: string }
   | { kind: "history" };
 
 function useFocusById() {
@@ -926,9 +934,7 @@ export function DiagnosisMobile({
       const renderSites = (heading: string, sites: Coding[]) =>
         sites.length > 0 && (
           <div role="group" aria-label={heading}>
-            <p className="text-muted-foreground px-3 pt-3 pb-1 text-xs font-medium">
-              {heading}
-            </p>
+            <p className={LIST_HEADING_CLASS}>{heading}</p>
             {sites.map((site) => (
               <Item
                 key={site.code}
@@ -1001,74 +1007,7 @@ export function DiagnosisMobile({
       );
     }
 
-    // Row actions
-    const eie = isEnteredInError(entry);
-    return (
-      <>
-        <DrawerHead title={name} description={entry.code.code} />
-        <DrawerBody className="pt-0">
-          <ItemGroup className="gap-1">
-            {entry.existing && !eie && (
-              <Item
-                asChild
-                size="sm"
-                className="active:bg-muted min-h-14 text-left"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    controller.setVerification(entry.id, "entered-in-error");
-                    closeDrawer();
-                  }}
-                >
-                  <ItemMedia>
-                    <Ban aria-hidden="true" className="size-5" />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle className="text-base">
-                      Mark as entered in error
-                    </ItemTitle>
-                    <ItemDescription className="text-sm">
-                      Keeps the record and flags it as a mistake.
-                    </ItemDescription>
-                  </ItemContent>
-                </button>
-              </Item>
-            )}
-            <Item
-              asChild
-              size="sm"
-              className="active:bg-muted min-h-14 text-left"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  closeDrawer();
-                  controller.remove(entry.id);
-                }}
-              >
-                <ItemMedia>
-                  <Trash2
-                    aria-hidden="true"
-                    className="text-destructive size-5"
-                  />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle className="text-destructive text-base">
-                    Remove diagnosis
-                  </ItemTitle>
-                  <ItemDescription className="text-destructive text-sm">
-                    {entry.existing
-                      ? "Removes it from this encounter only. You can undo for a few seconds."
-                      : "You can undo this for a few seconds."}
-                  </ItemDescription>
-                </ItemContent>
-              </button>
-            </Item>
-          </ItemGroup>
-        </DrawerBody>
-      </>
-    );
+    return null;
   };
 
   // The date panel sizes to its content: six calendar weeks need more than the
@@ -1140,6 +1079,7 @@ export function DiagnosisMobile({
           <CommandList className="-mx-1 max-h-none min-h-0 flex-1 px-1 pb-4">
             {groups.past.length > 0 && (
               <CommandGroup
+                className={COMMAND_HEADING_CLASS}
                 heading={
                   search ? "Past diagnoses" : "Past diagnoses for this patient"
                 }
@@ -1160,7 +1100,11 @@ export function DiagnosisMobile({
             {groups.sections.map(
               (section) =>
                 section.items.length > 0 && (
-                  <CommandGroup key={section.heading} heading={section.heading}>
+                  <CommandGroup
+                    key={section.heading}
+                    heading={section.heading}
+                    className={COMMAND_HEADING_CLASS}
+                  >
                     {section.items.map((coding) => (
                       <SearchResult
                         key={coding.code}
@@ -1236,10 +1180,11 @@ export function DiagnosisMobile({
               <Button
                 type="button"
                 variant="ghost"
-                className="text-primary mr-auto gap-0.5 px-2 text-base font-semibold no-underline"
+                size="lg"
+                className="mr-auto"
                 onClick={closeCard}
               >
-                <ChevronLeft aria-hidden="true" className="size-5" />
+                <ChevronLeft aria-hidden="true" data-icon="inline-start" />
                 All diagnoses
               </Button>
               <span className="text-muted-foreground px-1 text-sm whitespace-nowrap tabular-nums">
@@ -1267,18 +1212,42 @@ export function DiagnosisMobile({
               >
                 <ChevronDown aria-hidden="true" />
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-lg"
-                id={`${baseId}-actions-${entry.id}`}
-                className="no-underline"
-                aria-label={`Actions for ${entry.code.display}`}
-                aria-haspopup="dialog"
-                onClick={() => openDrawer({ kind: "actions", id: entry.id })}
-              >
-                <MoreHorizontal aria-hidden="true" />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-lg"
+                      id={`${baseId}-actions-${entry.id}`}
+                      className="no-underline"
+                      aria-label={`Actions for ${entry.code.display}`}
+                    />
+                  }
+                >
+                  <MoreHorizontal aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-auto min-w-48">
+                  {entry.existing && !isEnteredInError(entry) && (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        controller.setVerification(entry.id, "entered-in-error")
+                      }
+                    >
+                      <Ban aria-hidden="true" />
+                      Mark as entered in error
+                    </DropdownMenuItem>
+                  )}
+                  {/* The toast after removing offers Undo. */}
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => controller.remove(entry.id)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    Remove diagnosis
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
 
@@ -1683,17 +1652,10 @@ function SearchResult({
           {sub && ` · ${sub}`}
         </span>
       </span>
-      {inList ? (
+      {inList && (
         <Badge variant="neutral" size="md">
           In list
         </Badge>
-      ) : (
-        <span
-          aria-hidden="true"
-          className="bg-primary-50 text-primary dark:bg-primary-950/40 grid size-8 shrink-0 place-items-center rounded-full"
-        >
-          <Plus className="size-4" />
-        </span>
       )}
     </CommandItem>
   );

@@ -27,7 +27,7 @@ export const TEMPLATES: TemplateDef[] = [
     id: "template-medication-request",
     title: "Medication Request",
     description:
-      "An editable prescription grid built on the Data Table organism. Supports tapering doses, per-row notes, instructions, templates, and medication history.",
+      "An editable prescription grid built on the Data Table organism. Supports tapering doses, per-row notes, instructions, templates, and medication history. On mobile: a searchable list, full-height card and bottom drawers.",
     source: "src/components/templates/medication-request.tsx",
     component: MedicationRequestTemplate,
   },

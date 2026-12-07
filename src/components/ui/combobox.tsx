@@ -130,7 +130,7 @@ function ComboboxContent({
         anchor={anchor}
         collisionBoundary={collisionBoundary}
         collisionAvoidance={collisionAvoidance}
-        className="isolate z-50"
+        className="isolate z-80"
       >
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
