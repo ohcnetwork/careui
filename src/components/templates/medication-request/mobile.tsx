@@ -4,7 +4,6 @@ import type { DateRange } from "react-day-picker";
 import {
   ArrowLeftRight,
   CalendarDays,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -12,12 +11,15 @@ import {
   CircleMinus,
   ClipboardList,
   History,
+  ListFilter,
   MoreHorizontal,
   Pill,
   Plus,
+  Search,
   Star,
   Timer,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -29,7 +31,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Command,
   CommandGroup,
-  CommandInput,
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
@@ -55,8 +56,20 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Field, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Indicator } from "@/components/ui/indicator";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import { Item } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -85,6 +98,7 @@ import {
   MEDICATION_FORM_ICONS,
   MEDICATION_INTENTS,
   MEDICATION_PICKER_ITEMS,
+  MEDICATION_PRODUCT_CATEGORIES,
   MEDICATION_PRODUCT_TYPES,
   MEDICATION_SITES,
   MEDICATION_SOURCES,
@@ -98,6 +112,7 @@ import {
   PICKER_ITEM_BY_MEDICINE,
   PRN_REASONS,
   PRN_SCHEDULE,
+  productCategoryKey,
   REQUESTERS,
   ROUTES,
   SCHEDULE_DESCRIPTIONS,
@@ -129,7 +144,8 @@ type DrawerState =
   | ({ kind: "administration" } & DoseTarget)
   | { kind: "intent"; medId: string }
   | { kind: "medication-requester"; medId: string }
-  | { kind: "requester" };
+  | { kind: "requester" }
+  | { kind: "filters" };
 
 const SOURCE_BADGE_VARIANTS: Record<
   MedicationSource,
@@ -550,7 +566,7 @@ function MultiPick({
       <div className="mx-auto w-full max-w-lg px-4 pb-2">
         <Input
           type="search"
-          className="h-12 text-base md:text-base"
+          className="bg-background h-12 text-base md:text-base"
           placeholder={searchLabel}
           aria-label={searchLabel}
           value={query}
@@ -670,7 +686,7 @@ function DosagePanel({
             enterKeyHint="done"
             placeholder="e.g. 1.5 or 1/4"
             className={cn(
-              "h-12 text-base tabular-nums md:text-base",
+              "bg-background h-12 text-base tabular-nums md:text-base",
               fraction && "diagonal-fractions"
             )}
             value={amount}
@@ -889,7 +905,7 @@ function DurationPanels({
                 inputMode="decimal"
                 enterKeyHint="done"
                 placeholder="e.g. 5"
-                className="h-12 text-base tabular-nums md:text-base"
+                className="bg-background h-12 text-base tabular-nums md:text-base"
                 value={customAmount}
                 onChange={(event) =>
                   setCustomAmount(event.target.value.replace(/[^0-9.]/g, ""))
@@ -932,7 +948,7 @@ function DurationPanels({
                 inputMode="numeric"
                 enterKeyHint="next"
                 placeholder="e.g. 1"
-                className="h-12 text-base tabular-nums md:text-base"
+                className="bg-background h-12 text-base tabular-nums md:text-base"
                 value={rangeStart}
                 onChange={(event) => setRangeStart(event.target.value)}
                 onKeyDown={(event) => {
@@ -951,7 +967,7 @@ function DurationPanels({
                 inputMode="numeric"
                 enterKeyHint="done"
                 placeholder="e.g. 3"
-                className="h-12 text-base tabular-nums md:text-base"
+                className="bg-background h-12 text-base tabular-nums md:text-base"
                 value={rangeEnd}
                 onChange={(event) => setRangeEnd(event.target.value)}
                 onKeyDown={(event) => {
@@ -986,15 +1002,43 @@ function DurationPanels({
 
 // ─── Medicine search ─────────────────────────────────────────────────────────
 
+type MedicineFilters = {
+  sources: Set<MedicationSource>;
+  types: Set<MedicationProductType>;
+  /** productCategoryKey(type, category); only under a picked type. */
+  categories: Set<string>;
+};
+
+const NO_FILTERS: MedicineFilters = {
+  sources: new Set(),
+  types: new Set(),
+  categories: new Set(),
+};
+
+function filterCount({ sources, types, categories }: MedicineFilters) {
+  return sources.size + types.size + categories.size;
+}
+
+/** "Personal · Medication · Analgesics", in the drawer's order. */
+function filterSummary({ sources, types, categories }: MedicineFilters) {
+  return [
+    ...MEDICATION_SOURCES.filter((source) =>
+      sources.has(source as MedicationSource)
+    ),
+    ...MEDICATION_PRODUCT_TYPES.filter((type) => types.has(type)),
+    ...MEDICATION_PRODUCT_CATEGORIES.filter(({ productType, category }) =>
+      categories.has(productCategoryKey(productType, category))
+    ).map(({ category }) => category),
+  ].join(" · ");
+}
+
 function medicineGroups({
   search,
-  sources,
-  types,
+  filters: { sources, types, categories },
   starred,
 }: {
   search: string;
-  sources: Set<MedicationSource>;
-  types: Set<MedicationProductType>;
+  filters: MedicineFilters;
   starred: Set<string>;
 }) {
   const query = search.toLowerCase();
@@ -1002,6 +1046,8 @@ function medicineGroups({
     (item) =>
       (!sources.size || sources.has(item.source)) &&
       (!types.size || types.has(item.productType)) &&
+      (!categories.size ||
+        categories.has(productCategoryKey(item.productType, item.category))) &&
       (!query ||
         `${item.title} ${item.detail ?? ""} ${item.medicine}`
           .toLowerCase()
@@ -1027,6 +1073,142 @@ function medicineGroups({
       items: query ? matching.filter((item) => !shown.has(item)) : [],
     },
   ];
+}
+
+const SOURCE_FILTERS = MEDICATION_SOURCES.filter(
+  (source): source is MedicationSource => source !== "All"
+);
+
+/** A checkbox row in the filter drawer. */
+function FilterRow({
+  label,
+  checked,
+  onCheckedChange,
+  nested = false,
+}: {
+  label: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  /** A category under its type: indented so its box lines up with the type's name. */
+  nested?: boolean;
+}) {
+  return (
+    <Item
+      asChild
+      size="sm"
+      className={cn("active:bg-muted min-h-12 flex-nowrap", nested && "ps-9.5")}
+    >
+      <label>
+        <Checkbox
+          checked={checked}
+          onCheckedChange={(next) => onCheckedChange(!!next)}
+        />
+        <span className="flex-1 text-base">{label}</span>
+      </label>
+    </Item>
+  );
+}
+
+/**
+ * Mobile filters, the desktop picker's in one sheet: sources, then product
+ * types, each type opening its categories underneath once it's ticked.
+ */
+function FilterPanel({
+  filters,
+  onChange,
+  onDone,
+}: {
+  filters: MedicineFilters;
+  onChange: (next: MedicineFilters) => void;
+  onDone: () => void;
+}) {
+  const { sources, types, categories } = filters;
+  const toggle = <T,>(set: Set<T>, value: T, on: boolean) => {
+    const next = new Set(set);
+    if (on) next.add(value);
+    else next.delete(value);
+    return next;
+  };
+  return (
+    <>
+      <DrawerHead
+        title="Filter medicines"
+        description="Nothing ticked shows everything."
+      />
+      <DrawerBody className="flex flex-col gap-4 pt-0">
+        <FieldSet className="gap-0">
+          <FieldLegend variant="label" className="mb-1 leading-snug">
+            Source
+          </FieldLegend>
+          {SOURCE_FILTERS.map((source) => (
+            <FilterRow
+              key={source}
+              label={source}
+              checked={sources.has(source)}
+              onCheckedChange={(on) =>
+                onChange({ ...filters, sources: toggle(sources, source, on) })
+              }
+            />
+          ))}
+        </FieldSet>
+        <FieldSet className="gap-0">
+          <FieldLegend variant="label" className="mb-1 leading-snug">
+            Product type
+          </FieldLegend>
+          {MEDICATION_PRODUCT_TYPES.map((type) => (
+            <React.Fragment key={type}>
+              <FilterRow
+                label={type}
+                checked={types.has(type)}
+                onCheckedChange={(on) =>
+                  onChange({
+                    ...filters,
+                    types: toggle(types, type, on),
+                    // Unticking a type drops its categories too.
+                    categories: on
+                      ? categories
+                      : new Set(
+                          [...categories].filter(
+                            (key) => !key.startsWith(`${type}::`)
+                          )
+                        ),
+                  })
+                }
+              />
+              {types.has(type) && (
+                <div role="group" aria-label={`${type} categories`}>
+                  {MEDICATION_PRODUCT_CATEGORIES.filter(
+                    (entry) => entry.productType === type
+                  ).map(({ category }) => {
+                    const key = productCategoryKey(type, category);
+                    return (
+                      <FilterRow
+                        key={key}
+                        nested
+                        label={category}
+                        checked={categories.has(key)}
+                        onCheckedChange={(on) =>
+                          onChange({
+                            ...filters,
+                            categories: toggle(categories, key, on),
+                          })
+                        }
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </React.Fragment>
+          ))}
+        </FieldSet>
+      </DrawerBody>
+      <PickFooter
+        count={filterCount(filters)}
+        onDone={onDone}
+        onClear={() => onChange(NO_FILTERS)}
+      />
+    </>
+  );
 }
 
 function SearchResult({
@@ -1133,12 +1315,7 @@ export function MedicationRequestMobile({
   // Which search field has taken over its area: the list's or the card's.
   const [searchIn, setSearchIn] = React.useState<"list" | "card" | null>(null);
   const [query, setQuery] = React.useState("");
-  const [sources, setSources] = React.useState<Set<MedicationSource>>(
-    () => new Set()
-  );
-  const [types, setTypes] = React.useState<Set<MedicationProductType>>(
-    () => new Set()
-  );
+  const [filters, setFilters] = React.useState<MedicineFilters>(NO_FILTERS);
   const [drawer, setDrawer] = React.useState<DrawerState | null>(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   // Remounts a drawer's panel so its local state starts fresh each time.
@@ -1154,7 +1331,7 @@ export function MedicationRequestMobile({
   const cardTitleRef = React.useRef<HTMLHeadingElement>(null);
   // Where focus goes when the card closes: a row id, or the list search.
   const cardReturnRef = React.useRef<string | null>(null);
-  // cmdk replaces an input's id with its own, so the search is reached by ref.
+  // The list search, focused when the card closes back to it.
   const listSearchRef = React.useRef<HTMLInputElement>(null);
 
   const focusedIndex = medications.findIndex((m) => m.id === focusId);
@@ -1319,17 +1496,16 @@ export function MedicationRequestMobile({
   const search = query.trim();
   const groups = medicineGroups({
     search,
-    sources,
-    types,
+    filters,
     starred: starredMedicines.starred,
   });
+  const activeFilters = filterCount(filters);
   const resultCount = groups.reduce((sum, g) => sum + g.items.length, 0);
 
   const closeSearch = (blur: boolean) => {
     setSearchIn(null);
     setQuery("");
-    setSources(new Set());
-    setTypes(new Set());
+    setFilters(NO_FILTERS);
     if (blur && document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -1368,13 +1544,6 @@ export function MedicationRequestMobile({
     announce(
       `${willStar ? "Added" : "Removed"} ${item.title} ${willStar ? "to" : "from"} favourites.`
     );
-  };
-
-  const toggleSet = <T,>(set: Set<T>, value: T) => {
-    const next = new Set(set);
-    if (next.has(value)) next.delete(value);
-    else next.add(value);
-    return next;
   };
 
   // ─── Drawers ────────────────────────────────────────────────────────────
@@ -1424,6 +1593,15 @@ export function MedicationRequestMobile({
 
   const renderDrawer = () => {
     if (!drawer) return null;
+    if (drawer.kind === "filters") {
+      return (
+        <FilterPanel
+          filters={filters}
+          onChange={setFilters}
+          onDone={closeDrawer}
+        />
+      );
+    }
     if (drawer.kind === "requester") {
       return (
         <>
@@ -1735,7 +1913,7 @@ export function MedicationRequestMobile({
           "z-30 rounded-none! px-3 pt-2",
           active
             ? "bg-card motion-safe:animate-in motion-safe:fade-in-0 absolute inset-0 motion-safe:duration-150"
-            : "bg-background size-auto shrink-0 border-t pb-[calc(0.5rem+env(safe-area-inset-bottom))]",
+            : "bg-soft-background size-auto shrink-0 border-t pb-[calc(0.5rem+env(safe-area-inset-bottom))]",
           // The list's search floats over its scrolling rows. The card's sits
           // under its scroll area instead, so the drawer's keyboard handling
           // centres a focused field in space the search doesn't cover.
@@ -1747,18 +1925,34 @@ export function MedicationRequestMobile({
         )}
       >
         <div className="flex items-center gap-1">
-          <div className="min-w-0 flex-1 **:data-[slot=command-input-wrapper]:px-0">
-            <CommandInput
+          {/* CareUI's search field: InputGroup with a leading icon
+              and, while searching, the filter button at its end. */}
+          <InputGroup className="bg-background min-w-0 flex-1">
+            {/* A plus while it's a bar to add from; a search glass once open. */}
+            <InputGroupAddon>
+              {active ? (
+                <Search aria-hidden="true" />
+              ) : (
+                <Plus aria-hidden="true" />
+              )}
+            </InputGroupAddon>
+            <InputGroupInput
               ref={where === "list" ? listSearchRef : undefined}
+              type="search"
               aria-label="Search medicine to add"
               placeholder={
-                count ? "Add another medicine" : "Search medicine to add"
+                active
+                  ? count
+                    ? "Search another medicine"
+                    : "Search medicine to add"
+                  : count
+                    ? "Add another medicine"
+                    : "Add medicine"
               }
               enterKeyHint="search"
-              className="text-base md:text-base"
               value={query}
-              onValueChange={(next) => {
-                setQuery(next);
+              onChange={(event) => {
+                setQuery(event.target.value);
                 setSearchIn(where);
               }}
               onFocus={() => setSearchIn(where)}
@@ -1770,67 +1964,56 @@ export function MedicationRequestMobile({
                 }
               }}
             />
-          </div>
+            {active && (
+              <InputGroupAddon align="inline-end">
+                <Separator
+                  orientation="vertical"
+                  className="h-6 data-vertical:self-center"
+                />
+                <InputGroupButton
+                  size="icon-sm"
+                  className="relative"
+                  aria-label={
+                    activeFilters
+                      ? `Filters, ${activeFilters} on`
+                      : "Filter medicines"
+                  }
+                  aria-haspopup="dialog"
+                  onClick={() => openDrawer({ kind: "filters" })}
+                >
+                  <ListFilter aria-hidden="true" />
+                  {activeFilters > 0 && (
+                    <Indicator
+                      variant="filled"
+                      tone="primary"
+                      size="sm"
+                      className="absolute end-2.5 top-2.5"
+                    />
+                  )}
+                </InputGroupButton>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
           {active && (
             <Button
               type="button"
               variant="ghost"
-              className="text-primary px-2 text-base font-semibold no-underline"
+              size="icon"
+              aria-label="Close search"
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => closeSearch(true)}
             >
-              Cancel
+              <X aria-hidden="true" />
             </Button>
           )}
         </div>
         {active && (
           <>
-            {/* Filters scroll sideways; pressing one keeps the keyboard up. */}
-            <div
-              role="group"
-              aria-label="Filter medicines"
-              className="-mx-3 flex shrink-0 [scrollbar-width:none] gap-2 overflow-x-auto px-3 pt-1 pb-2"
-            >
-              {MEDICATION_SOURCES.filter((source) => source !== "All").map(
-                (source) => (
-                  <Toggle
-                    key={source}
-                    type="button"
-                    variant="outline"
-                    className={cn(
-                      "shrink-0 gap-1.5 rounded-full px-3",
-                      chipPressedClassName
-                    )}
-                    pressed={sources.has(source)}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onPressedChange={() =>
-                      setSources((s) => toggleSet(s, source))
-                    }
-                  >
-                    {sources.has(source) && <Check aria-hidden="true" />}
-                    {source}
-                  </Toggle>
-                )
-              )}
-              <Separator orientation="vertical" className="my-1.5 h-auto" />
-              {MEDICATION_PRODUCT_TYPES.map((type) => (
-                <Toggle
-                  key={type}
-                  type="button"
-                  variant="outline"
-                  className={cn(
-                    "shrink-0 gap-1.5 rounded-full px-3",
-                    chipPressedClassName
-                  )}
-                  pressed={types.has(type)}
-                  onPointerDown={(event) => event.preventDefault()}
-                  onPressedChange={() => setTypes((t) => toggleSet(t, type))}
-                >
-                  {types.has(type) && <Check aria-hidden="true" />}
-                  {type}
-                </Toggle>
-              ))}
-            </div>
+            {activeFilters > 0 && (
+              <p className="text-muted-foreground truncate px-1 pt-2 text-sm">
+                {filterSummary(filters)}
+              </p>
+            )}
             <CommandList className="-mx-1 max-h-none min-h-0 flex-1 px-1 pb-4">
               {groups.map(
                 (group) =>
@@ -1859,7 +2042,7 @@ export function MedicationRequestMobile({
                   className="text-muted-foreground px-3 py-8 text-center text-sm"
                   role="status"
                 >
-                  {search || sources.size || types.size
+                  {search || activeFilters
                     ? "No medicines match. Try another name or filter."
                     : "Type a medicine name."}
                 </p>
@@ -2223,7 +2406,7 @@ export function MedicationRequestMobile({
               </Label>
               <Textarea
                 id={`${baseId}-note-${medication.id}`}
-                className="min-h-21 text-base md:text-base"
+                className="bg-background min-h-21 text-base md:text-base"
                 placeholder="Add a note"
                 value={medication.note}
                 onChange={(event) =>
@@ -2314,7 +2497,7 @@ export function MedicationRequestMobile({
                     <Input
                       id={authoredId}
                       type="datetime-local"
-                      className="h-11 w-full text-base md:text-base"
+                      className="bg-background h-11 w-full text-base md:text-base"
                       value={medication.authoredOn}
                       onChange={(event) =>
                         updateMedication(medication.id, (m) => ({
@@ -2452,7 +2635,7 @@ export function MedicationRequestMobile({
                   </Label>
                   <Textarea
                     id={`${baseId}-request-note`}
-                    className="min-h-16 text-base md:text-base"
+                    className="bg-background min-h-16 text-base md:text-base"
                     placeholder="Add a note"
                     value={requestNote}
                     onChange={(event) => setRequestNote(event.target.value)}
