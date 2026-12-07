@@ -26,6 +26,12 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Drawer,
   DrawerBody,
   DrawerContent,
@@ -48,7 +54,6 @@ import {
   Item,
   ItemContent,
   ItemDescription,
-  ItemGroup,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
@@ -125,7 +130,6 @@ type DrawerState =
     }
   | { kind: "verification"; id: string }
   | { kind: "site"; id: string }
-  | { kind: "actions"; id: string }
   | { kind: "history" };
 
 function useFocusById() {
@@ -1003,74 +1007,7 @@ export function DiagnosisMobile({
       );
     }
 
-    // Row actions
-    const eie = isEnteredInError(entry);
-    return (
-      <>
-        <DrawerHead title={name} description={entry.code.code} />
-        <DrawerBody className="pt-0">
-          <ItemGroup className="gap-1">
-            {entry.existing && !eie && (
-              <Item
-                asChild
-                size="sm"
-                className="active:bg-muted min-h-14 text-left"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    controller.setVerification(entry.id, "entered-in-error");
-                    closeDrawer();
-                  }}
-                >
-                  <ItemMedia>
-                    <Ban aria-hidden="true" className="size-5" />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle className="text-base">
-                      Mark as entered in error
-                    </ItemTitle>
-                    <ItemDescription className="text-sm">
-                      Keeps the record and flags it as a mistake.
-                    </ItemDescription>
-                  </ItemContent>
-                </button>
-              </Item>
-            )}
-            <Item
-              asChild
-              size="sm"
-              className="active:bg-muted min-h-14 text-left"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  closeDrawer();
-                  controller.remove(entry.id);
-                }}
-              >
-                <ItemMedia>
-                  <Trash2
-                    aria-hidden="true"
-                    className="text-destructive size-5"
-                  />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle className="text-destructive text-base">
-                    Remove diagnosis
-                  </ItemTitle>
-                  <ItemDescription className="text-destructive text-sm">
-                    {entry.existing
-                      ? "Removes it from this encounter only. You can undo for a few seconds."
-                      : "You can undo this for a few seconds."}
-                  </ItemDescription>
-                </ItemContent>
-              </button>
-            </Item>
-          </ItemGroup>
-        </DrawerBody>
-      </>
-    );
+    return null;
   };
 
   // The date panel sizes to its content: six calendar weeks need more than the
@@ -1275,18 +1212,42 @@ export function DiagnosisMobile({
               >
                 <ChevronDown aria-hidden="true" />
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-lg"
-                id={`${baseId}-actions-${entry.id}`}
-                className="no-underline"
-                aria-label={`Actions for ${entry.code.display}`}
-                aria-haspopup="dialog"
-                onClick={() => openDrawer({ kind: "actions", id: entry.id })}
-              >
-                <MoreHorizontal aria-hidden="true" />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-lg"
+                      id={`${baseId}-actions-${entry.id}`}
+                      className="no-underline"
+                      aria-label={`Actions for ${entry.code.display}`}
+                    />
+                  }
+                >
+                  <MoreHorizontal aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-auto min-w-48">
+                  {entry.existing && !isEnteredInError(entry) && (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        controller.setVerification(entry.id, "entered-in-error")
+                      }
+                    >
+                      <Ban aria-hidden="true" />
+                      Mark as entered in error
+                    </DropdownMenuItem>
+                  )}
+                  {/* The toast after removing offers Undo. */}
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => controller.remove(entry.id)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    Remove diagnosis
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
 

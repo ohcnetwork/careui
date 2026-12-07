@@ -34,6 +34,12 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Drawer,
   DrawerBody,
   DrawerContent,
@@ -51,14 +57,7 @@ import {
 } from "@/components/ui/empty";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  Item,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemMedia,
-  ItemTitle,
-} from "@/components/ui/item";
+import { Item } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
@@ -130,7 +129,6 @@ type DrawerState =
   | ({ kind: "administration" } & DoseTarget)
   | { kind: "intent"; medId: string }
   | { kind: "medication-requester"; medId: string }
-  | ({ kind: "actions" } & DoseTarget)
   | { kind: "requester" };
 
 const SOURCE_BADGE_VARIANTS: Record<
@@ -1288,6 +1286,11 @@ export function MedicationRequestMobile({
     announce(`Removed ${title}. Undo is available.`);
   };
 
+  /** The card's ⋯ menu: removes the medicine the card shows. */
+  const removeFocused = () => {
+    if (focusId) removeMedication(focusId);
+  };
+
   // ─── Card ───────────────────────────────────────────────────────────────
   const openCard = (id: string) => {
     if (cardOpen && focusId && focusId !== id) {
@@ -1711,46 +1714,7 @@ export function MedicationRequestMobile({
       );
     }
 
-    // Actions
-    return (
-      <>
-        <DrawerHead title={title} />
-        <DrawerBody className="pt-0">
-          <ItemGroup className="gap-1">
-            <Item
-              asChild
-              size="sm"
-              className="active:bg-muted min-h-14 text-left"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  closeDrawer();
-                  removeMedication(medication.id);
-                }}
-              >
-                <ItemMedia>
-                  <Trash2
-                    aria-hidden="true"
-                    className="text-destructive size-5"
-                  />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle className="text-destructive text-base">
-                    Remove medicine
-                  </ItemTitle>
-                  <ItemDescription className="text-destructive text-sm">
-                    {tapering
-                      ? `Removes all ${medication.doses.length} doses. You can undo this for a few seconds.`
-                      : "You can undo this for a few seconds."}
-                  </ItemDescription>
-                </ItemContent>
-              </button>
-            </Item>
-          </ItemGroup>
-        </DrawerBody>
-      </>
-    );
+    return null;
   };
 
   const tallDrawer =
@@ -1927,7 +1891,6 @@ export function MedicationRequestMobile({
     const item = PICKER_ITEM_BY_MEDICINE.get(medication.medicine);
     const FormIcon = item ? MEDICATION_FORM_ICONS[item.form] : Pill;
     const tapering = medication.doses.length > 1;
-    const target = { medId: medication.id, doseId: medication.doses[0].id };
     const medRequester = REQUESTERS.find(
       (person) => person.value === (medication.requester ?? requester)
     );
@@ -2067,17 +2030,33 @@ export function MedicationRequestMobile({
               >
                 <ChevronDown aria-hidden="true" />
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-lg"
-                className="no-underline"
-                aria-label={`Actions for ${medicineTitle(medication.medicine)}`}
-                aria-haspopup="dialog"
-                onClick={() => openDrawer({ kind: "actions", ...target })}
-              >
-                <MoreHorizontal aria-hidden="true" />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-lg"
+                      className="no-underline"
+                      aria-label={`Actions for ${medicineTitle(medication.medicine)}`}
+                    />
+                  }
+                >
+                  <MoreHorizontal aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-auto min-w-48">
+                  {/* The toast after removing offers Undo. */}
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={removeFocused}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    {tapering
+                      ? `Remove medicine (${medication.doses.length} doses)`
+                      : "Remove medicine"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
 
