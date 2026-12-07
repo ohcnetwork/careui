@@ -9,7 +9,6 @@ import {
   History,
   Lock,
   MoreHorizontal,
-  Plus,
   Star,
   Stethoscope,
   Trash2,
@@ -61,7 +60,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 import { endDateChoice, onsetChoice } from "./choices";
-import { DatePresetList, OptionList } from "./date-pickers";
+import {
+  COMMAND_HEADING_CLASS,
+  DatePresetList,
+  LIST_HEADING_CLASS,
+  OptionList,
+} from "./date-pickers";
 import { DateRangePanel } from "./date-range-panel";
 import {
   type ClinicalStatus,
@@ -926,9 +930,7 @@ export function DiagnosisMobile({
       const renderSites = (heading: string, sites: Coding[]) =>
         sites.length > 0 && (
           <div role="group" aria-label={heading}>
-            <p className="text-muted-foreground px-3 pt-3 pb-1 text-xs font-medium">
-              {heading}
-            </p>
+            <p className={LIST_HEADING_CLASS}>{heading}</p>
             {sites.map((site) => (
               <Item
                 key={site.code}
@@ -1140,6 +1142,7 @@ export function DiagnosisMobile({
           <CommandList className="-mx-1 max-h-none min-h-0 flex-1 px-1 pb-4">
             {groups.past.length > 0 && (
               <CommandGroup
+                className={COMMAND_HEADING_CLASS}
                 heading={
                   search ? "Past diagnoses" : "Past diagnoses for this patient"
                 }
@@ -1160,7 +1163,11 @@ export function DiagnosisMobile({
             {groups.sections.map(
               (section) =>
                 section.items.length > 0 && (
-                  <CommandGroup key={section.heading} heading={section.heading}>
+                  <CommandGroup
+                    key={section.heading}
+                    heading={section.heading}
+                    className={COMMAND_HEADING_CLASS}
+                  >
                     {section.items.map((coding) => (
                       <SearchResult
                         key={coding.code}
@@ -1683,17 +1690,10 @@ function SearchResult({
           {sub && ` · ${sub}`}
         </span>
       </span>
-      {inList ? (
+      {inList && (
         <Badge variant="neutral" size="md">
           In list
         </Badge>
-      ) : (
-        <span
-          aria-hidden="true"
-          className="bg-primary-50 text-primary dark:bg-primary-950/40 grid size-8 shrink-0 place-items-center rounded-full"
-        >
-          <Plus className="size-4" />
-        </span>
       )}
     </CommandItem>
   );

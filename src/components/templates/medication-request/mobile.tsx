@@ -66,7 +66,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
 import { cn } from "@/lib/utils";
 
-import { OptionList } from "../diagnosis/date-pickers";
+import {
+  COMMAND_HEADING_CLASS,
+  LIST_HEADING_CLASS,
+  OptionList,
+} from "../diagnosis/date-pickers";
 import { Highlight } from "../diagnosis/parts";
 import {
   ADMINISTRATION_METHODS,
@@ -104,21 +108,25 @@ import {
 type DoseTarget = { medId: string; doseId: string };
 type DurationPanel = "list" | "custom" | "range" | "dates";
 
+/**
+ * A new medicine or taper step walks through the drawers in the order a
+ * prescription is written: dose, schedule, reason for SOS (SOS only), then
+ * duration. Each step's Back returns to the one before.
+ */
+type Guided = { guided?: boolean };
+
 type DrawerState =
-  | ({
-      kind: "dosage";
-      /** A just-added taper step: picking its dose leads on to duration. */
-      fromAdd?: boolean;
-    } & DoseTarget)
-  | ({ kind: "schedule" } & DoseTarget)
+  | ({ kind: "dosage" } & Guided & DoseTarget)
+  | ({ kind: "schedule" } & Guided & DoseTarget)
   | ({
       kind: "duration";
       panel: DurationPanel;
       /** Picking a schedule chains on to the duration; Back returns to it. */
       fromSchedule?: boolean;
-    } & DoseTarget)
+    } & Guided &
+      DoseTarget)
   | ({ kind: "instructions" } & DoseTarget)
-  | ({ kind: "prn" } & DoseTarget)
+  | ({ kind: "prn" } & Guided & DoseTarget)
   | ({ kind: "administration" } & DoseTarget)
   | { kind: "intent"; medId: string }
   | { kind: "medication-requester"; medId: string }
@@ -446,10 +454,12 @@ function PickFooter({
   count,
   onDone,
   onClear,
+  doneLabel = "Done",
 }: {
   count?: number;
   onDone: () => void;
   onClear?: () => void;
+  doneLabel?: string;
 }) {
   return (
     <DrawerFooter className="flex-row items-center gap-2 border-t">
@@ -460,7 +470,7 @@ function PickFooter({
         {count === undefined ? "" : `${count} selected`}
       </span>
       <Button type="button" size="lg" className="order-last" onClick={onDone}>
-        Done
+        {doneLabel}
       </Button>
       {onClear && (
         <Button
@@ -492,6 +502,8 @@ function MultiPick({
   searchLabel,
   emptyText,
   onDone,
+  doneLabel,
+  onBack,
 }: {
   title: string;
   description: string;
@@ -503,6 +515,8 @@ function MultiPick({
   searchLabel: string;
   emptyText: string;
   onDone: () => void;
+  doneLabel?: string;
+  onBack?: { label: string; run: () => void };
 }) {
   const [query, setQuery] = React.useState("");
   const search = query.trim().toLowerCase();
@@ -529,7 +543,12 @@ function MultiPick({
 
   return (
     <>
-      <DrawerHead title={title} description={description} />
+      <DrawerHead
+        title={title}
+        description={description}
+        backLabel={onBack?.label}
+        onBack={onBack?.run}
+      />
       <div className="mx-auto w-full max-w-lg px-4 pb-2">
         <Input
           type="search"
@@ -543,9 +562,7 @@ function MultiPick({
       <DrawerBody className="pt-0">
         {groups.map((group) => (
           <div key={group.heading} role="group" aria-label={group.heading}>
-            <p className="text-muted-foreground px-3 pt-3 pb-1 text-xs font-medium">
-              {group.heading}
-            </p>
+            <p className={LIST_HEADING_CLASS}>{group.heading}</p>
             {group.items.map((item) => {
               const starred = favorites.includes(item);
               return (
@@ -594,6 +611,7 @@ function MultiPick({
       <PickFooter
         count={value.length}
         onDone={onDone}
+        doneLabel={doneLabel}
         onClear={() => onChange([])}
       />
     </>
@@ -607,11 +625,13 @@ function DosagePanel({
   description,
   onChange,
   onDone,
+  doneLabel = "Done",
 }: {
   dose: DoseLine;
   description: string;
   onChange: (dosage: string) => void;
   onDone: () => void;
+  doneLabel?: string;
 }) {
   const inputId = React.useId();
   const { amount, unit } = parseDosage(dose.dosage);
@@ -665,11 +685,11 @@ function DosagePanel({
         </Field>
         <OptionList
           label="Unit"
+          showLabel
           value={unit || undefined}
-          options={DOSE_UNITS.map((option, index) => ({
+          options={DOSE_UNITS.map((option) => ({
             value: option,
             label: option,
-            heading: index === 0 ? "Unit" : undefined,
           }))}
           onSelect={(next) => onChange(formatDosage(amount, next))}
         />
@@ -682,14 +702,15 @@ function DosagePanel({
             fraction && "diagonal-fractions"
           )}
         >
-          {dose.dosage ? (
+          {amount ? (
             formatDosage(amount, unitLabel(unit))
           ) : (
-            <Missing>No dose</Missing>
+            <Missing>Pick an amount</Missing>
           )}
         </span>
-        <Button type="button" size="lg" onClick={onDone}>
-          Done
+        {/* No amount, no dose: nothing to confirm or carry on with yet. */}
+        <Button type="button" size="lg" disabled={!amount} onClick={onDone}>
+          {doneLabel}
         </Button>
       </DrawerFooter>
     </>
@@ -1048,17 +1069,10 @@ function SearchResult({
             <span className="truncate">{item.detail ?? item.category}</span>
           </span>
         </span>
-        {inList ? (
+        {inList && (
           <Badge variant="neutral" size="md">
             In list
           </Badge>
-        ) : (
-          <span
-            aria-hidden="true"
-            className="bg-primary-50 text-primary dark:bg-primary-950/40 grid size-8 shrink-0 place-items-center rounded-full"
-          >
-            <Plus className="size-4" />
-          </span>
         )}
       </CommandItem>
       <Button
@@ -1194,7 +1208,7 @@ export function MedicationRequestMobile({
       kind: "dosage",
       medId: medication.id,
       doseId: dose.id,
-      fromAdd: true,
+      guided: true,
     });
   };
 
@@ -1336,6 +1350,13 @@ export function MedicationRequestMobile({
     setFocusDoseId(created.doses[0].id);
     setCardOpen(true);
     announce(`Added ${medicineTitle(medicine)}.`);
+    // Straight on to the dose, then schedule and duration.
+    openDrawer({
+      kind: "dosage",
+      medId: created.id,
+      doseId: created.doses[0].id,
+      guided: true,
+    });
   };
 
   const toggleStar = (item: MedicationCatalogItem) => {
@@ -1496,6 +1517,17 @@ export function MedicationRequestMobile({
     if (!dose) return null;
     const tapering = medication.doses.length > 1;
     const description = tapering ? `${title} · Dose ${doseIndex + 1}` : title;
+    const target = { medId: medication.id, doseId: dose.id };
+    const toDuration = (from: { guided?: boolean; fromSchedule?: boolean }) =>
+      setDrawer({
+        ...target,
+        ...from,
+        kind: "duration",
+        panel: initialDurationPanel(
+          dose.duration,
+          medication.doses[doseIndex - 1]?.duration
+        ),
+      });
 
     if (drawer.kind === "dosage") {
       return (
@@ -1503,17 +1535,10 @@ export function MedicationRequestMobile({
           dose={dose}
           description={description}
           onChange={(dosage) => updateDose(medication.id, dose.id, { dosage })}
+          doneLabel={drawer.guided ? "Next" : "Done"}
           onDone={() => {
-            if (!drawer.fromAdd || dose.duration) return closeDrawer();
-            setDrawer({
-              kind: "duration",
-              medId: medication.id,
-              doseId: dose.id,
-              panel: initialDurationPanel(
-                null,
-                medication.doses[doseIndex - 1]?.duration
-              ),
-            });
+            if (!drawer.guided) return closeDrawer();
+            setDrawer({ ...target, kind: "schedule", guided: true });
           }}
         />
       );
@@ -1522,7 +1547,16 @@ export function MedicationRequestMobile({
     if (drawer.kind === "schedule") {
       return (
         <>
-          <DrawerHead title="Schedule" description={description} />
+          <DrawerHead
+            title="Schedule"
+            description={description}
+            backLabel="Back to dose"
+            onBack={
+              drawer.guided
+                ? () => setDrawer({ ...target, kind: "dosage", guided: true })
+                : undefined
+            }
+          />
           <DrawerBody className="pt-0">
             <OptionList
               label="Schedule"
@@ -1547,18 +1581,16 @@ export function MedicationRequestMobile({
                 announce(
                   `Schedule ${schedule}, ${SCHEDULE_DESCRIPTIONS.get(schedule) ?? ""}`
                 );
-                // As in the grid, a schedule leads on to the duration.
-                if (!dose.duration) {
-                  setDrawer({
-                    kind: "duration",
-                    medId: medication.id,
-                    doseId: dose.id,
-                    panel: initialDurationPanel(
-                      null,
-                      medication.doses[doseIndex - 1]?.duration
-                    ),
-                    fromSchedule: true,
-                  });
+                if (drawer.guided) {
+                  // SOS needs its reason before the duration.
+                  if (schedule === PRN_SCHEDULE) {
+                    setDrawer({ ...target, kind: "prn", guided: true });
+                  } else {
+                    toDuration({ guided: true });
+                  }
+                } else if (!dose.duration) {
+                  // As in the grid, a schedule leads on to the duration.
+                  toDuration({ fromSchedule: true });
                 } else {
                   closeDrawer();
                 }
@@ -1579,17 +1611,23 @@ export function MedicationRequestMobile({
           description={description}
           onPanelChange={(panel) => setDrawer({ ...drawer, panel })}
           onBack={
-            drawer.fromSchedule
+            drawer.guided && dose.schedule === PRN_SCHEDULE
               ? {
-                  label: "Back to schedule",
+                  label: "Back to reason for SOS",
                   run: () =>
-                    setDrawer({
-                      kind: "schedule",
-                      medId: medication.id,
-                      doseId: dose.id,
-                    }),
+                    setDrawer({ ...target, kind: "prn", guided: true }),
                 }
-              : undefined
+              : drawer.guided || drawer.fromSchedule
+                ? {
+                    label: "Back to schedule",
+                    run: () =>
+                      setDrawer({
+                        ...target,
+                        kind: "schedule",
+                        guided: drawer.guided,
+                      }),
+                  }
+                : undefined
           }
           onPick={(duration) => {
             updateDose(medication.id, dose.id, { duration });
@@ -1620,7 +1658,17 @@ export function MedicationRequestMobile({
           allLabel={prn ? "All reasons" : "All instructions"}
           searchLabel={prn ? "Search reasons for SOS" : "Search instructions"}
           emptyText={prn ? "No reasons match." : "No instructions match."}
-          onDone={closeDrawer}
+          {...(drawer.kind === "prn" && drawer.guided
+            ? {
+                doneLabel: "Next",
+                onDone: () => toDuration({ guided: true }),
+                onBack: {
+                  label: "Back to schedule",
+                  run: () =>
+                    setDrawer({ ...target, kind: "schedule", guided: true }),
+                },
+              }
+            : { onDone: closeDrawer })}
         />
       );
     }
@@ -1639,6 +1687,7 @@ export function MedicationRequestMobile({
               <OptionList
                 key={field}
                 label={label}
+                showLabel
                 value={dose[field] ?? NONE}
                 options={[
                   ...(field === "route"
@@ -1648,10 +1697,7 @@ export function MedicationRequestMobile({
                     value: option,
                     label: option,
                   })),
-                ].map((option, index) => ({
-                  ...option,
-                  heading: index === 0 ? label : undefined,
-                }))}
+                ]}
                 onSelect={(next) =>
                   updateDose(medication.id, dose.id, {
                     [field]: next === NONE ? null : next,
@@ -1825,7 +1871,11 @@ export function MedicationRequestMobile({
               {groups.map(
                 (group) =>
                   group.items.length > 0 && (
-                    <CommandGroup key={group.heading} heading={group.heading}>
+                    <CommandGroup
+                      key={group.heading}
+                      heading={group.heading}
+                      className={COMMAND_HEADING_CLASS}
+                    >
                       {group.items.map((item) => (
                         <SearchResult
                           key={item.medicine}
