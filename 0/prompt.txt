@@ -1,0 +1,23 @@
+see the plus button is not neede, and it doenst follow careUI's guideline, stick to the guideline always, and check if it failes anywhere say it
+
+---
+
+the mobile view flow should be seamless, that once medice added, it can immediatley show the dose drawer? and once ts done  can go to the schedule? and i found it after shodws the duration . think as a doctor and update it
+
+---
+
+1 this schedule selection can folow careUI selection just like radio group select with a border. 
+2. even if the dose is not selected, why teh next button is visible
+
+---
+
+the labels need o be folow the label font styling as inputs labels
+
+---
+
+i dont meant that every item need to be bordered, mentioned about the selected one. also why cant we write the 1-0-1 1nd twide a day i  isngle line, ? can save space and also dont break the button sizre for mobile screen, fix labels all around in verey drawer
+
+---
+
+commit this, 
+also why the All medicines have primary colors, does it follow button guidelines?
