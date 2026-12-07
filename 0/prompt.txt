@@ -1,0 +1,37 @@
+the medication request filters needs an overhual, its very good in desktop, but need to be improve in mobile. fix it better.
+
+---
+
+you made it more clutterd and complex.
+
+---
+
+instead of cancel button, a close button is enough on mobile. also the input search can follow careUI's style and the filter icon button also follows that, the indicator also
+
+---
+
+the filter meidcine count is not possible. on carefe, so better avoid thta?
+
+---
+
+the inputs needs bg background
+
+---
+
+can be add a divider between the filter buton and input
+
+---
+
+the add medine input needs a plus button.
+
+---
+
+but when it opens on the drawer, can keep the search and the placholder should be search another medicine
+
+---
+
+teh calendar layout feels not intuitive and the clickable area si too low for obile, fix it
+
+---
+
+commit the changes
