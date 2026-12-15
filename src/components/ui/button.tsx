@@ -15,19 +15,27 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
+        /** Primary. The one main action per region (page header, dialog, form, card). */
         default:
           "text-shadow-xs text-shadow-primary-950/75 dark:text-shadow-primary-200/50 border-primary-950/90 dark:border-primary-900 bg-primary text-primary-foreground shadow-md shadow-primary/50 dark:shadow-background hover:bg-primary/90 not-disabled:inset-shadow-2xs not-disabled:inset-shadow-primary-200/30 dark:not-disabled:inset-shadow-2xs dark:not-disabled:inset-shadow-primary-200/80 [:active,[data-pressed]]:bg-primary/80 [:active,[data-pressed]]:inset-shadow-sm [:active,[data-pressed]]:inset-shadow-primary-800 dark:[:active,[data-pressed]]:inset-shadow-sm dark:[:active,[data-pressed]]:inset-shadow-primary-800 [:disabled,:active,[data-pressed]]:shadow-none",
+        /** Brand secondary. An alternative that also advances the task, like Save draft. 1–2 per region. */
         secondary:
           "border border-primary-700 bg-background text-primary-900 dark:text-primary-500 shadow-md hover:border-primary-600 hover:bg-primary-700/10 aria-expanded:bg-secondary aria-expanded:text-secondary-foreground [:active,[data-pressed]]:bg-primary-700/5 [:active,[data-pressed]]:inset-shadow-sm [:active,[data-pressed]]:inset-shadow-neutral-500/35 dark:[:active,[data-pressed]]:inset-shadow-neutral-950 [:disabled,:active,[data-pressed]]:shadow-none",
+        /** Low emphasis. Minor actions with a soft fill, like Clear filters. Never the main action or a submit. */
         tertiary:
           "bg-muted-background/70 hover:bg-muted hover:text-foreground hover:border-border aria-expanded:bg-muted aria-expanded:text-foreground [:active,[data-pressed]]:bg-muted/90 [:active,[data-pressed]]:inset-shadow-sm [:active,[data-pressed]]:inset-shadow-neutral-400/40 dark:hover:bg-muted dark:[:active,[data-pressed]]:inset-shadow-neutral-950/80",
+        /** Neutral secondary. Everyday supporting actions: Cancel, Back, Edit, Export. Use it when unsure. */
         outline:
           "border-border border-stronger-border bg-background shadow-md hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground [:active,[data-pressed]]:bg-muted/80 [:active,[data-pressed]]:inset-shadow-sm [:active,[data-pressed]]:inset-shadow-neutral-400/50 dark:[:active,[data-pressed]]:inset-shadow-neutral-950/80 [:disabled,:active,[data-pressed]]:shadow-none dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+        /** Icon-only or repeated row/toolbar actions. Not underlined. Needs aria-label + Tooltip. */
         ghost:
           "hover:bg-muted-background hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground [:active,[data-pressed]]:bg-muted dark:hover:bg-muted [:active,[data-pressed]]:bg-muted/90 [:active,[data-pressed]]:inset-shadow-sm [:active,[data-pressed]]:inset-shadow-neutral-400/40 dark:hover:bg-muted dark:[:active,[data-pressed]]:inset-shadow-neutral-950/80",
+        /** Navigation only. The only underlined variant. Never for onClick actions. */
         link: "text-primary underline underline-offset-4 transition-[color,text-underline-offset] hover:underline-offset-2 hover:text-primary-900 [:active,[data-pressed]]:text-primary-950 dark:hover:text-primary-300 dark:[:active,[data-pressed]]:text-primary-200",
+        /** Destructive trigger. Opens a confirmation, or removes something that can be undone. */
         destructive:
           "border border-destructive/70 bg-red-100/75 text-red-700 shadow-md hover:bg-destructive/20 focus-visible:outline-destructive [:active,[data-pressed]]:bg-destructive/25 [:active,[data-pressed]]:inset-shadow-sm [:active,[data-pressed]]:inset-shadow-red-400/40 [:disabled,:active,[data-pressed]]:shadow-none dark:bg-destructive/5 dark:hover:border-destructive/75 dark:text-red-400 dark:hover:bg-destructive/4 dark:[:active,[data-pressed]]:bg-destructive/5 dark:[:active,[data-pressed]]:inset-shadow-neutral-950",
+        /** Destructive confirm. Only the final, irreversible step inside an AlertDialog. */
         "destructive-solid":
           "text-shadow-xs text-shadow-red-950/75 dark:text-shadow-red-900 border border-red-700 bg-destructive text-white shadow-md hover:bg-destructive/80 focus-visible:outline-destructive [:active,[data-pressed]]:bg-destructive/70 [:active,[data-pressed]]:inset-shadow-sm [:active,[data-pressed]]:inset-shadow-destructive/90 [:disabled,:active,[data-pressed]]:shadow-none dark:bg-red-500/90 dark:[:active,[data-pressed]]:inset-shadow-red-950/90 dark:hover:bg-red-500/80 dark:[:active,[data-pressed]]:bg-red-500/70",
       },
