@@ -1152,3 +1152,300 @@ Write similar lines for the other five variants, from the guide. These show up i
 - Screenshots of each new section, in light and dark mode.
 - A list of any contradictions between the guide and the current component.
 </pasted_content id="1e19">
+
+---
+
+<pasted_content id="1e19">
+# CareUI Button — usage guidelines
+
+> For designers, developers and AI agents. Read this before adding any `<Button>`.
+> Component: `@/components/ui/button` · Variants: `default` `secondary` `outline` `tertiary` `ghost` `link` `destructive` `destructive-solid`
+> Based on: Refactoring UI (Adam Wathan & Steve Schoger), Practical UI (Adham Dannaway), Untitled UI, AlignUI, Base UI, Emil Kowalski's design-engineering skills, Atomic Design (Brad Frost), WCAG 2.2.
+
+---
+
+## 0. Five rules that override everything else
+
+1. **Hierarchy first, meaning second.** Pick the variant by how important the action is, not by what it does. The main action is obvious. Supporting actions are clear but quiet. Minor actions can be found, but stay out of the way. *(Refactoring UI)*
+2. **One `default` (primary) per region.** A region is a page header, a dialog, a form, a card or a sheet. *(Refactoring UI, Practical UI, Untitled UI)*
+3. **Buttons do things, links go places.** Navigation is a link (`<a>` / router `Link`). Actions are `<button>`. Never fake one as the other. *(Base UI)*
+4. **Colour is never the only signal.** Every level has a non-colour cue: a fill, a border, an underline or an icon. *(Practical UI, WCAG 1.4.1)*
+5. **Use tokens and variants, never one-off styles.** No `bg-*`, `text-*` or `outline-*` overrides on a Button. If no variant fits, raise it. Don't invent one.
+
+---
+
+## 1. The variants at a glance
+
+Emphasis runs from 1 (strongest) to 5 (quietest).
+
+| Emphasis | Variant | Role | Looks like | Untitled UI | AlignUI | Practical UI |
+|---|---|---|---|---|---|---|
+| 1 | `default` | **Primary.** The one main action | Solid brand fill | primary | primary · filled | Primary (filled) |
+| 2 | `secondary` | **Brand secondary.** An alternative that still moves the task forward | Brand outline | secondary (color) | primary · stroke | Secondary (unfilled) |
+| 2 | `outline` | **Neutral secondary.** The everyday supporting action | Neutral outline | secondary (gray) | neutral · stroke | Secondary (unfilled) |
+| 3 | `tertiary` | **Low emphasis.** Minor actions, with a visible container | Soft neutral fill | tertiary | neutral · lighter | Tertiary |
+| 4 | `ghost` | **Quiet.** Icon-only or repeated actions in toolbars and rows | No container until hover | tertiary (icon) | neutral · ghost / compact button | — |
+| — | `link` | **Navigation.** Goes to a page, record or URL | Brand text, always underlined | link-color | link button | Text link |
+| — | `destructive` | **Destructive trigger.** Starts a destructive flow | Soft red fill, red border | secondary-destructive | error · lighter | — |
+| — | `destructive-solid` | **Destructive confirm.** The final, irreversible step | Solid red | primary-destructive | error · filled | — |
+
+`secondary` or `outline`? Use `secondary` when the action belongs to the main task and should feel related to the primary, like *Save draft* next to *Submit*. Use `outline` for everything neutral: *Cancel*, *Back*, *Edit*, *Export*, *Print*, *Filter*. If you're unsure, use `outline`.
+
+---
+
+## 2. Decision order (stop at the first match)
+
+1. **Does it navigate without changing data?** → `link`, or a link styled with `buttonVariants()` (see §6).
+2. **Does it delete, discontinue, revoke or cancel something clinical or permanent?**
+   - Opens a confirmation, or the removal can be undone → `destructive`
+   - The final confirm inside an `AlertDialog` → `destructive-solid`
+3. **Is it *the* main action of this region?** → `default`
+4. **Is it an alternative that also completes or advances the task?** → `secondary`
+5. **Is it an ordinary supporting action?** → `outline`
+6. **Is it a minor action that should still look like a button?** → `tertiary`
+7. **Is it icon-only, or repeated in every row or toolbar?** → `ghost` (with `aria-label`)
+
+---
+
+## 3. Each variant: when to use it, and when not to
+
+### `default` — Primary
+- **Use for:** Save, Submit, Create order, Admit patient, Sign and lock, Start consultation, the single fix in an empty state.
+- **Never for:** Cancel or Back; more than one per region; destructive actions.
+- **Limit:** 1 per region.
+
+### `secondary` — Brand secondary
+- **Use for:** Save draft, Save & add another, Add vitals (on a summary card), Preview.
+- **Never for:** the main action, or neutral escapes like Cancel or Close.
+- **Limit:** 1–2 per region.
+
+### `outline` — Neutral secondary (the workhorse)
+- **Use for:** Cancel, Back, Edit, Filter, Export, Print, Assign, and actions in card headers.
+- **Never for:** the main action of a form or dialog.
+- **Limit:** a few per region. If you need more than 3, move the rest into a ⋮ menu.
+
+### `tertiary` — Low emphasis
+- **Use for:** Clear filters, Show more, Add another row, Reset, segmented groups of minor actions.
+- **Never for:** Submit, or any call to action. Visa, Untitled UI and Refactoring UI all warn against a quiet style on a main action.
+- **Surfaces:** its fill is the same grey as muted surfaces, so on `bg-muted` panels, table headers and sidebars it blends in. Use `outline` there until the surface-safe fill ships.
+
+### `ghost` — Quiet / icon
+- **Use for:** close ✕, kebab ⋮, row actions in tables, toolbar icons, items in menu-like lists.
+- **Text-only ghost** must have an icon, or sit in a group of actions (a toolbar, a list of actions, next to other buttons). Otherwise use `tertiary` or `outline`.
+- **How users know it's a button:** its icon, where it sits, a background on hover and press, the focus ring, and a tooltip. Never an underline: that means navigation. On touch screens there's no hover, so the icon and context must be enough at rest.
+- **Always:** every icon-only ghost has an `aria-label` and a `Tooltip` with the same text.
+
+### `link` — Navigation
+- **Use for:** View patient, Open report, View all, links inside running text.
+- **Never for:** anything that saves, deletes, submits or opens a dialog. Those are buttons.
+- **Always underlined** (see §5).
+
+### `destructive` — Destructive trigger
+- **Use for:** Delete, Remove, Discontinue and Revoke buttons that open a confirmation step, and removals that can be undone (e.g. removing a row before the form is saved).
+- **Placement:** keep it apart from the primary, either on the opposite side of the footer or in a "Danger zone" section, never next to Save.
+
+### `destructive-solid` — Destructive confirm
+- **Use for:** only the last step of an irreversible action, inside an `AlertDialog`.
+- **Pair with:** `outline` *Cancel* or *Keep [thing]*. Never pair with `default`.
+- **Label:** says exactly what is lost: "Delete encounter", "Discontinue medication". Never "Confirm", "Yes" or "OK".
+
+---
+
+## 4. Layout and grouping
+
+In Atomic Design terms, a button is an atom. Hierarchy rules only matter once buttons are grouped into a molecule (button group, form footer, dialog footer), so apply them at that level.
+
+| Group | Order | Rule |
+|---|---|---|
+| Dialog, sheet or wizard footer | `[outline Cancel]` … `[default Save]` | Primary furthest right. Destructive goes far left or replaces the primary. |
+| Form at the end of a page | `[default Save]` `[outline Cancel]` | Left-aligned with the form fields, primary first. |
+| Card | Left-aligned with the card content | At most 1 `secondary`/`outline` plus a ⋮ menu. |
+| Page header | Right side: `[outline Export]` `[default Add patient]` | One primary per page header. |
+| Table row | `ghost` icons, or one `ghost` ⋮ | No text buttons repeated on every row. |
+| Mobile (< md) | Stacked, full width, primary on top | Keep 48px height. |
+
+- In a group, use either all `outline` or all `tertiary` for the non-primary buttons. Mixing them adds a level of hierarchy that means nothing.
+- Space buttons 8px apart (`gap-2`). Groups of icon-only buttons can use `ButtonGroup`.
+- At most **3 visible actions per group**. Put the rest in a `DropdownMenu`.
+
+---
+
+## 5. The underline rule
+
+| Variant | Underline | Why |
+|---|---|---|
+| `link` | **Always.** Thickens on hover. | Link colour is about 2.6:1 against body text, under the 3:1 WCAG needs, so the underline is the cue that doesn't rely on colour (WCAG 1.4.1) |
+| `ghost` | **Never** | The icon, its context and the hover background show it's a button. An underline would make it look like a link. |
+| All other variants | **Never** | Their fill or border is the cue. |
+
+How this compares with the references:
+- **Practical UI** underlines its tertiary button, because that tertiary has no container. CareUI's `tertiary` has a fill, so it doesn't need one.
+- **Untitled UI** shows the underline only on hover. CareUI keeps it on at all times, because links often sit inside clinical text, and the contrast between link colour and body text is too low to rely on colour alone.
+
+---
+
+## 6. Links vs buttons (semantics)
+
+- An action is a `<Button>`. It renders a native `<button>`.
+- Navigation is a real link. To make a link *look* like a button, style the link itself. Don't route it through Button. Base UI's Button always adds button semantics, which override the link's own role.
+
+```tsx
+import { buttonVariants } from "@/components/ui/button";
+
+// Navigation that looks like a button
+<Link to="/patients/new" className={buttonVariants({ variant: "outline" })}>Register patient</Link>
+
+// Navigation that looks like a link
+<Link to={`/patients/${id}`} className={buttonVariants({ variant: "link" })}>View patient</Link>
+```
+
+- `<Button asChild><a/></Button>` still works through a compatibility shim, but new code should use `buttonVariants`.
+- Only use `nativeButton={false}` when you render a non-link element (for example a `<div>` with complex children) that still needs button behaviour.
+
+---
+
+## 7. States
+
+| State | Rule |
+|---|---|
+| **Hover** | Changes background or border only, never the layout. Put any hover *motion* inside `@media (hover: hover) and (pointer: fine)`: touch devices trigger hover on tap. *(Emil Kowalski)* |
+| **Press** | Feedback must show immediately on pointer-down: the inset shadow, or optionally `scale(0.97)` with a 100–160ms ease-out. No press animation on keyboard-triggered actions. Respect `data-reduced-motion`. *(Emil Kowalski)* |
+| **Focus** | Uses the `--ring` token (solid, ≥3:1 on every surface). Never remove or recolour it. |
+| **Loading** | Keep the label and add `<Spinner data-icon="inline-start" />`. Set `disabled` **plus `focusableWhenDisabled`**, so focus stays on the button. Point `aria-labelledby` at the changing text, so screen readers announce it. Keep the width the same, or use `AsyncButton`. *(Base UI)* |
+| **Disabled** | Avoid it. Keep the button enabled and show what's missing when it's clicked (inline validation). If you must disable it, use `focusableWhenDisabled` (which sets `aria-disabled`) and show the reason next to it or in a tooltip. Never leave a form's only submit button silently disabled. *(Practical UI, Smashing Magazine)* |
+
+---
+
+## 8. Healthcare-specific rules
+
+- **Match the friction to the risk:**
+  1. Can be undone → act immediately and show an **Undo** toast.
+  2. Permanent → `destructive` button, then an `AlertDialog`, then `destructive-solid`.
+  3. High clinical risk (deleting a record, voiding a signed note) → also make the user type the patient's or record's name to confirm.
+- **Labels are verb + object, and specific:** "Discontinue Amoxicillin", "Discharge patient", "Save prescription". Never "Submit", "OK" or "Yes" on their own.
+- **Touch targets:** keep the `default` size (48px on mobile, 40px on desktop) for primary actions on bedside, tablet and gloved use. `xs` and `sm` are for dense desktop tables and toolbars only.
+- **Don't colour by meaning outside the system:** no green "Approve" or orange "Warn" buttons. Positive actions use `default`. Warnings belong in an alert or callout, not a button colour.
+- **Colour-blind themes** (protanopia, tritanopia) and **high-contrast** remap the tokens automatically. That only works if you use variants, never raw colours.
+
+---
+
+## 9. Standard patterns (copy these)
+
+| Context | Buttons |
+|---|---|
+| Form footer | `outline` Cancel · `default` Save |
+| Form with a draft | `outline` Cancel · `secondary` Save draft · `default` Submit |
+| Dialog (neutral) | `outline` Cancel · `default` [Verb object] |
+| Destructive confirm | `outline` Keep / Cancel · `destructive-solid` Delete [thing] |
+| Delete in a page or card | `destructive` → opens the confirm dialog |
+| Page header | `outline` Export/Print · `default` Add [thing] |
+| Table row | `ghost` icons, or `ghost` ⋮ menu |
+| Card actions | `outline` (or `secondary`) + `ghost` ⋮ |
+| Filters / toolbar | `tertiary` text actions · `ghost` icon actions |
+| Empty state | `default` [the one action that fixes it] |
+| Inline navigation in text | `<a className={buttonVariants({ variant: "link" })}>` |
+
+---
+
+## 10. Don'ts
+
+- ❌ Two `default` buttons in one region, or `default` next to `destructive-solid`.
+- ❌ `link` with an `onClick` that changes data. ❌ A `<Button>` used for navigation.
+- ❌ `tertiary` or `ghost` for Submit or any main action.
+- ❌ `destructive-solid` outside a confirmation step.
+- ❌ An underline on anything except `link`, or removing it from `link`.
+- ❌ Hard-coded colours or `outline-*` on a Button. ❌ Silently disabled submit buttons.
+- ❌ Icon-only buttons without `aria-label`. ❌ Labels like "OK", "Yes" or "Submit" on their own.
+
+---
+
+## Sources
+
+- Refactoring UI, Adam Wathan & Steve Schoger: action hierarchy (primary / secondary / tertiary)
+- Practical UI, Adham Dannaway: filled / unfilled / underlined tertiary; 48px targets; avoiding disabled buttons
+- Untitled UI React, `components/base/buttons/button.tsx`: primary, secondary, tertiary, link-color, link-gray, and destructive versions of each
+- AlignUI Button: variant (primary / neutral / error) × mode (filled / stroke / lighter / ghost)
+- Base UI Button docs: link semantics, `nativeButton`, `focusableWhenDisabled` for loading
+- Emil Kowalski, `emilkowalski/skills` (emil-design-eng, animate): press feedback, touch-hover gating, no animation on keyboard actions
+- Brad Frost, Atomic Design: buttons as atoms, rules applied at molecule level
+- WCAG 2.2: 1.4.1 Use of Color, 1.4.3 / 1.4.11 Contrast, 2.4.7 Focus Visible, 2.5.8 Target Size
+</pasted_content id="1e19">
+
+---
+
+<pasted_content id="1e19">
+---
+name: careui-button
+description: Choose the right CareUI Button variant and hierarchy. Use whenever you add, change or review a <Button>, buttonVariants(), a dialog/form footer, a table row action, or any link styled as a button.
+---
+
+# CareUI Button: which variant, which hierarchy
+
+Pick the variant by how important the action is, not by how it looks. Never style a Button with colour classes.
+
+## Hierarchy (strongest → quietest)
+
+| Level | Variant | Meaning | Max per region* |
+|---|---|---|---|
+| 1 | `default` | THE main action | 1 |
+| 2 | `secondary` | Alternative that also advances the task (brand outline) | 1–2 |
+| 2 | `outline` | Neutral supporting action (the workhorse) | ≤3 visible |
+| 3 | `tertiary` | Minor action, soft fill | any |
+| 4 | `ghost` | Icon-only / repeated row or toolbar action | any |
+| – | `link` | Navigation only | any |
+| – | `destructive` | Starts a destructive flow (opens a confirm, or can be undone) | 1 |
+| – | `destructive-solid` | Final irreversible confirm, only inside an AlertDialog | 1 |
+
+*Region = page header, dialog, sheet, form, card.
+
+## Decide in this order (stop at the first match)
+
+1. Navigates without changing data? → `link`, or `buttonVariants()` on `<a>`/`<Link>` (never `<Button>`).
+2. Deletes, discontinues, revokes or cancels something permanent? → `destructive` to open the confirm, `destructive-solid` for the final confirm.
+3. THE main action here? → `default`
+4. Alternative that also completes the task (Save draft, Save & add another)? → `secondary`
+5. Ordinary supporting action (Cancel, Back, Edit, Filter, Export, Print)? → `outline`
+6. Minor action that should still look like a button (Clear filters, Show more)? → `tertiary`
+7. Icon-only, or repeated on every row or toolbar? → `ghost` + `aria-label`
+8. Not sure? → `outline`
+
+## Fixed pairings
+
+- Dialog / sheet footer: `outline` Cancel · `default` [Verb object] (primary rightmost)
+- Destructive confirm: `outline` Keep/Cancel · `destructive-solid` Delete [thing]
+- Form footer (in page): `default` Save · `outline` Cancel (left-aligned, primary first)
+- Form with a draft: `outline` Cancel · `secondary` Save draft · `default` Submit
+- Page header: `outline` Export · `default` Add [thing]
+- Table row: `ghost` icon buttons, or one `ghost` ⋮ menu
+- Card: `outline` (or `secondary`) + `ghost` ⋮
+- Empty state: one `default`
+
+## Hard rules
+
+- Only one `default` per region. Never put `default` and `destructive-solid` in the same group.
+- Cancel / Back / Close are never `default` or `secondary`.
+- `link` never has an `onClick` that changes data. Navigation is never a `<Button>`.
+- `tertiary` / `ghost` are never the main action or a submit.
+- `destructive-solid` only inside an AlertDialog.
+- Only `link` is underlined. Never add `underline`, `bg-*`, `text-*`, `border-*` or `outline-*` to a Button.
+- Icon-only buttons need `aria-label` and a Tooltip with the same text.
+- A text-only `ghost` must have an icon or sit in a group of actions. Otherwise use `tertiary`.
+- On `bg-muted` surfaces (table headers, sidebars, muted panels), prefer `outline` over `tertiary`/`ghost` until the surface-safe fill ships.
+- Labels are verb + object ("Save prescription", "Discharge patient"), never "OK" / "Yes" / "Submit" alone.
+- Loading: keep the label, add `<Spinner data-icon="inline-start" />`, set `disabled` + `focusableWhenDisabled`.
+- Don't silently disable a submit. Keep it enabled and show validation, or explain why it's disabled.
+- Keep size `default` for primary actions. `xs`/`sm` only in dense desktop tables and toolbars.
+
+## Links styled as buttons
+
+```tsx
+<Link to="/patients/new" className={buttonVariants({ variant: "outline" })}>Register patient</Link>
+<Link to={`/patients/${id}`} className={buttonVariants({ variant: "link" })}>View patient</Link>
+```
+
+## When no rule fits
+
+Use `outline`, and leave a `// TODO(button-variant): <why it's unclear>` comment so a human reviews it. Don't invent styles.
+
+Full guideline: docs/button-usage.md
+</pasted_content id="1e19">
