@@ -3,10 +3,25 @@
   "checkpoint_id": "01M9X38JW2N51K9SV94K3H7YV9",
   "strategy": "manual-commit",
   "branch": "feat/care-fe-template-sync",
-  "checkpoints_count": 2,
+  "checkpoints_count": 6,
   "files_touched": [
+    "public/registry/care-ui/command/command.json",
+    "public/registry/care-ui/date-picker/date-picker.json",
     "public/registry/care-ui/drawer/drawer.json",
-    "src/components/ui/drawer.tsx"
+    "public/registry/care-ui/input-group/input-group.json",
+    "public/registry/care-ui/input/input.json",
+    "public/registry/care-ui/select/select.json",
+    "public/registry/care-ui/table/table.json",
+    "public/registry/care-ui/textarea/textarea.json",
+    "src/components/ui/command.tsx",
+    "src/components/ui/date-picker.tsx",
+    "src/components/ui/drawer.tsx",
+    "src/components/ui/input-group.tsx",
+    "src/components/ui/input.tsx",
+    "src/components/ui/select.tsx",
+    "src/components/ui/table.tsx",
+    "src/components/ui/textarea.tsx",
+    "src/lib/registry/select.tsx"
   ],
   "sessions": [
     {
@@ -15,13 +30,20 @@
       "compact_transcript": "/0/transcript.jsonl",
       "content_hash": "/0/content_hash.txt",
       "prompt": "/0/prompt.txt"
+    },
+    {
+      "metadata": "/1/metadata.json",
+      "transcript": "/1/full.jsonl",
+      "compact_transcript": "/1/transcript.jsonl",
+      "content_hash": "/1/content_hash.txt",
+      "prompt": "/1/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 18,
-    "cache_creation_tokens": 50143,
-    "cache_read_tokens": 449392,
-    "output_tokens": 8034,
-    "api_call_count": 8
+    "input_tokens": 116,
+    "cache_creation_tokens": 147994,
+    "cache_read_tokens": 4688256,
+    "output_tokens": 36381,
+    "api_call_count": 55
   }
 }
