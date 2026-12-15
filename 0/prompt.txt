@@ -949,3 +949,81 @@ still loading localhost, fix the bug
 ---
 
 yes, commit on a branch and open the PR
+
+---
+
+<pasted_content id="1e19">
+Task (CareUI, ohcnetwork/careui): STYLE-ONLY change. Move the underline to the component level:
+only the `link` variant is underlined. Confirm the link colours. This PR must not change
+behaviour in any way.
+
+STYLE-ONLY GUARDRAILS (these override everything below)
+You may change ONLY:
+  (a) variant class strings in src/components/ui/button.tsx
+  (b) the `variant` prop value on existing <Button> elements
+  (c) classes inside existing `className` values (remove only, except item 4)
+You must NOT change:
+  - Element or component types, handlers (onClick, …), href/to/render/asChild, type, disabled, ref, key
+  - Text, aria-*, data-* attributes, conditionals, imports, state, demo logic
+  - Layout classes (w-*, h-*, min-h-*, p-*, m-*, gap-*, flex/grid, justify-*, rounded-*, responsive prefixes)
+  - Other variants, sizes, tokens (src/index.css), tests
+If a fix would need any of these, DON'T make it. List it under "Needs follow-up" in the PR.
+
+1. Link colour: verify only, don't edit.
+   The `link` variant must read exactly:
+   text-primary underline underline-offset-4 transition-[color,text-underline-offset]
+   hover:underline-offset-2 hover:text-primary-900 [:active,[data-pressed]]:text-primary-950
+   dark:hover:text-primary-300 dark:[:active,[data-pressed]]:text-primary-200
+   and `grep -n "blue-" src/components/ui/button.tsx` must return nothing.
+   If it doesn't match, set it to the string above. Change nothing else.
+
+2. Ghost variant: in src/components/ui/button.tsx, remove `underline underline-offset-4` from the
+   start of the `ghost` string. Keep every other ghost class exactly as it is.
+
+3. Remove the workarounds: on <Button variant="ghost"> elements outside src/components/ui/,
+   remove `no-underline` from className. It's redundant once step 2 lands.
+   - Only on ghost Buttons. Leave `no-underline` on any other element or component
+     (e.g. inside src/components/ui/calendar.tsx and phone-input.tsx).
+   - Start from: grep -rn "no-underline" src --include=*.tsx | grep -v "components/ui/"
+     (33 matches in 11 files; confirm each one is on a ghost Button before removing it).
+
+4. Call sites:
+   a. src/lib/registry/sign-in-01-demo.tsx, "Reset using phone number": it's an action
+      (onClick={() => changeMethod("phone")}), so change variant="link" → variant="tertiary".
+      Nothing else.
+   b. src/lib/registry/button.tsx (~line 228), the plain "Reset" <button> in the Button States demo:
+      replace only its className value with
+      buttonVariants({ variant: "tertiary", size: "xs" })
+      (`buttonVariants` is already exported from the button module; if it isn't imported in this
+      file, list the item under "Needs follow-up" instead of adding an import). Keep the element,
+      onClick and text.
+   c. Any other <Button> with `underline`, `underline-offset-*` or `decoration-*` in className:
+      - variant="link" → remove those classes.
+      - any other variant → remove those classes. If it's variant="link" with an onClick and no
+        href/render, change it to variant="tertiary".
+
+5. Build: `pnpm run build:registry`, then `pnpm build`.
+
+VERIFY IT'S STYLE-ONLY (required before opening the PR)
+- Outside src/components/ui/button.tsx, every changed line must touch only `variant=` or
+  `className`. This must print nothing:
+  git diff -U0 -- src ':!src/components/ui/button.tsx' ':!public/registry' | grep -E '^[+-]' \
+    | grep -vE '^(\+\+\+|---)' | grep -vE '(variant=|className)'
+  If it prints anything, revert those lines.
+- In button.tsx, only the `ghost` string changed (and `link`, if step 1 needed a fix).
+- No imports, handlers or elements were added or removed anywhere.
+
+PR
+- Title: "style(button): underline only on link variant; remove ghost no-underline workarounds (no functional changes)"
+- A table of `file:line | before → after`, plus a "Needs follow-up" list.
+- Screenshots in light and dark mode: the Button docs page (all variants), the sidebar-01 block,
+  the diagnosis desktop/mobile templates, and the sign-in demo.
+
+Done when
+- Only `link` contains `underline` in buttonVariants.
+- `grep -rn "no-underline" src --include=*.tsx | grep -v components/ui/` shows no ghost Buttons.
+- No variant="link" has an onClick without href/render.
+- The style-only check prints nothing, and the registry and site build pass.
+- Ghost buttons look the same as before in every template that had the workaround (they were
+  already showing no underline).
+</pasted_content id="1e19">
