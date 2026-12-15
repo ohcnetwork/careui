@@ -945,3 +945,7 @@ still loading localhost, fix the bug
   - Mobile runs (m2, m3, m4) pass. In m3 I fixed a script locator that picked the hidden preview's textarea; the app itself was fine.
   - Every label's `for` points at a real field on desktop and mobile, except the cmdk label above.
 </agent-message>
+
+---
+
+yes, commit on a branch and open the PR
