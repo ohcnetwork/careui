@@ -2188,7 +2188,7 @@ function QuantityField({
                     size="xs"
                     variant="ghost"
                     aria-label={`Unit: ${container.unit}. Change unit`}
-                    className="h-7 gap-0.5 px-1! no-underline md:h-7"
+                    className="h-7 gap-0.5 px-1! md:h-7"
                   />
                 }
               >

@@ -361,7 +361,7 @@ function DrawerHead({
             type="button"
             variant="ghost"
             size="icon"
-            className="-ms-2 no-underline"
+            className="-ms-2"
             aria-label={backLabel}
             onClick={onBack}
           >
@@ -1038,7 +1038,7 @@ export function DiagnosisMobile({
               size="lg"
               focusableWhenDisabled
               disabled={selected.length === 0}
-              className="text-muted-foreground no-underline aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              className="text-muted-foreground aria-disabled:pointer-events-none aria-disabled:opacity-50"
               onClick={() => controller.update(entry.id, { bodySites: [] })}
             >
               Clear
@@ -1112,7 +1112,7 @@ export function DiagnosisMobile({
             <Button
               type="button"
               variant="ghost"
-              className="text-primary px-2 text-base font-semibold no-underline"
+              className="text-primary px-2 text-base font-semibold"
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => closeSearch(true)}
             >
@@ -1256,7 +1256,6 @@ export function DiagnosisMobile({
                 type="button"
                 variant="ghost"
                 size="icon-lg"
-                className="no-underline"
                 aria-label="Previous diagnosis"
                 disabled={index === 0}
                 onClick={() => openCard(value[index - 1].id)}
@@ -1267,7 +1266,6 @@ export function DiagnosisMobile({
                 type="button"
                 variant="ghost"
                 size="icon-lg"
-                className="no-underline"
                 aria-label="Next diagnosis"
                 disabled={index === value.length - 1}
                 onClick={() => openCard(value[index + 1].id)}
@@ -1282,7 +1280,6 @@ export function DiagnosisMobile({
                       variant="ghost"
                       size="icon-lg"
                       id={`${baseId}-actions-${entry.id}`}
-                      className="no-underline"
                       // A saved diagnosis already marked has nothing left to
                       // do here: Verification undoes the mark.
                       disabled={!!entry.saved && eie}
@@ -1550,7 +1547,6 @@ export function DiagnosisMobile({
             type="button"
             variant="ghost"
             size="icon-lg"
-            className="no-underline"
             aria-label="Back to encounter"
             onClick={onBack}
           >
@@ -1743,7 +1739,7 @@ function SearchResult({
         size="icon-lg"
         aria-label={`${starred ? "Remove" : "Add"} ${coding.display} ${starred ? "from" : "to"} favourites`}
         aria-pressed={starred}
-        className="absolute end-1 top-1/2 -translate-y-1/2 no-underline"
+        className="absolute end-1 top-1/2 -translate-y-1/2"
         onPointerDown={(event) => event.preventDefault()}
         onClick={(event) => {
           event.stopPropagation();
