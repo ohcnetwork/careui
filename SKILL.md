@@ -7,6 +7,8 @@ description: A brief description of what this skill does
 
 Instructions for the agent to follow when this skill is activated.
 
+Buttons: follow `.agents/skills/careui-button/SKILL.md` for variant choice and hierarchy.
+
 ## When to use
 
 Describe when this skill should be used.
