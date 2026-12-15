@@ -133,7 +133,7 @@ function CommandInput({
           ref={innerRef}
           data-slot="command-input"
           className={cn(
-            "w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+            "placeholder:text-placeholder-foreground w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
             className
           )}
           {...props}
