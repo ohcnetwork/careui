@@ -1,0 +1,28 @@
+{
+  "cli_version": "0.9.0",
+  "checkpoint_id": "01M9X39F9SX4V4QSESWH6J7P5E",
+  "strategy": "manual-commit",
+  "branch": "feat/care-fe-template-sync",
+  "checkpoints_count": 9,
+  "files_touched": [
+    "src/components/templates/medication-request.tsx",
+    "src/components/templates/medication-request/mobile.tsx",
+    "src/components/templates/medication-request/model.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 268,
+    "cache_creation_tokens": 543464,
+    "cache_read_tokens": 22625659,
+    "output_tokens": 82283,
+    "api_call_count": 123
+  }
+}
