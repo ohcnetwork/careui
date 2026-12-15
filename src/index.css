@@ -64,6 +64,7 @@
 
     --destructive: var(--color-red-600);
     --destructive-foreground: var(--color-red-50);
+    --destructive-muted-foreground: oklch(from var(--color-red-600) l calc(c * 0.9) h);
 
     --soft-border: var(--color-neutral-100);
     --border: var(--color-neutral-200);
@@ -123,6 +124,7 @@
 
     --destructive: var(--color-red-400);
     --destructive-foreground: var(--color-red-50);
+    --destructive-muted-foreground: oklch(from var(--color-red-400) l calc(c * 0.9) h);
 
     --soft-border: --alpha(var(--color-white) / 5%);
     --border: --alpha(var(--color-white) / 9%);
@@ -208,6 +210,7 @@
 
     --destructive: var(--color-yellow-800);
     --destructive-foreground: var(--color-yellow-50);
+    --destructive-muted-foreground: var(--color-yellow-800);
 
     --ring: var(--color-blue-500);
 
@@ -222,6 +225,7 @@
 
     --destructive: var(--color-yellow-300);
     --destructive-foreground: var(--color-yellow-950);
+    --destructive-muted-foreground: var(--color-yellow-300);
 
     --ring: --alpha(var(--color-blue-500) / 75%);
 
@@ -298,6 +302,7 @@
    Strengthens foreground, border, and muted-foreground tokens only.
 */
 .high-contrast:not(.dark) {
+    --destructive-muted-foreground: var(--color-red-700);
     --foreground: var(--color-neutral-950);
     --muted-foreground: var(--color-neutral-800);
     --soft-foreground: var(--color-neutral-700);
@@ -315,6 +320,7 @@
    Applied when both .dark and .high-contrast are on <html>.
 */
 .dark.high-contrast {
+    --destructive-muted-foreground: var(--color-red-300);
     --foreground: var(--color-white);
     --muted-foreground: var(--color-neutral-100);
     --soft-foreground: var(--color-neutral-200);
@@ -377,6 +383,7 @@
 
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
+    --color-destructive-muted-foreground: var(--destructive-muted-foreground);
 
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
