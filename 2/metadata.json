@@ -1,0 +1,258 @@
+{
+  "cli_version": "0.9.0",
+  "checkpoint_id": "01M9X38JW2N51K9SV94K3H7YV9",
+  "session_id": "c41dad59-b65d-4af8-bf04-7da91be73d25",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-15T14:56:25.005194Z",
+  "branch": "feat/care-fe-template-sync",
+  "checkpoints_count": 9,
+  "save_step_count": 9,
+  "files_touched": [
+    "public/registry/care-ui/command/command.json",
+    "public/registry/care-ui/date-picker/date-picker.json",
+    "public/registry/care-ui/drawer/drawer.json",
+    "public/registry/care-ui/input-group/input-group.json",
+    "public/registry/care-ui/input/input.json",
+    "public/registry/care-ui/select/select.json",
+    "public/registry/care-ui/table/table.json",
+    "public/registry/care-ui/textarea/textarea.json",
+    "src/components/ui/command.tsx",
+    "src/components/ui/date-picker.tsx",
+    "src/components/ui/drawer.tsx",
+    "src/components/ui/input-group.tsx",
+    "src/components/ui/input.tsx",
+    "src/components/ui/popover-list-styles.ts",
+    "src/components/ui/select.tsx",
+    "src/components/ui/table.tsx",
+    "src/components/ui/textarea.tsx",
+    "src/lib/registry/select.tsx"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "a8ffb48de196",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 264,
+    "cache_creation_tokens": 541150,
+    "cache_read_tokens": 22020405,
+    "output_tokens": 80003,
+    "api_call_count": 121
+  },
+  "session_metrics": {
+    "turn_count": 9
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-15T14:56:24.67129Z",
+    "agent_lines": 232,
+    "agent_removed": 16,
+    "human_added": 84,
+    "human_modified": 7,
+    "human_removed": 0,
+    "total_committed": 321,
+    "total_lines_changed": 339,
+    "agent_percentage": 73.15634218289085,
+    "metric_version": 2
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 1,
+      "user_lines_added": 3968,
+      "user_lines_removed": 90,
+      "agent_lines_added": 0,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".agents/skills/canvas-design/LICENSE.txt": 202,
+        ".agents/skills/canvas-design/SKILL.md": 130,
+        ".agents/skills/canvas-design/canvas-fonts/ArsenalSC-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/BigShoulders-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/Boldonse-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/BricolageGrotesque-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/CrimsonPro-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/DMMono-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/EricaOne-OFL.txt": 94,
+        ".agents/skills/canvas-design/canvas-fonts/GeistMono-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/Gloock-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/IBMPlexMono-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/InstrumentSans-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/Italiana-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/JetBrainsMono-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/Jura-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/LibreBaskerville-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/Lora-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/NationalPark-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/NothingYouCouldDo-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/Outfit-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/PixelifySans-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/PoiretOne-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/RedHatMono-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/Silkscreen-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/SmoochSans-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/Tektur-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/WorkSans-OFL.txt": 93,
+        ".agents/skills/canvas-design/canvas-fonts/YoungSerif-OFL.txt": 93,
+        ".claude/settings.local.json": 28,
+        ".oxlintrc.json": 308,
+        "package.json": 5,
+        "pnpm-lock.yaml": 681,
+        "public/registry/care-ui/alert-dialog/alert-dialog.json": 1,
+        "public/registry/care-ui/dialog/dialog.json": 1,
+        "public/registry/care-ui/drawer/drawer.json": 1,
+        "public/registry/care-ui/sheet/sheet.json": 1,
+        "skills-lock.json": 88,
+        "src/components/ui/alert-dialog.tsx": 1,
+        "src/components/ui/dialog.tsx": 1,
+        "src/components/ui/drawer.tsx": 1,
+        "src/components/ui/sheet.tsx": 1,
+        "stylelint.config.mjs": 6
+      },
+      "user_removed_per_file": {
+        "pnpm-lock.yaml": 5,
+        "public/registry/care-ui/alert-dialog/alert-dialog.json": 1,
+        "public/registry/care-ui/dialog/dialog.json": 1,
+        "public/registry/care-ui/drawer/drawer.json": 1,
+        "public/registry/care-ui/sheet/sheet.json": 1,
+        "skills-lock.json": 81
+      }
+    },
+    {
+      "checkpoint_number": 2,
+      "user_lines_added": 28,
+      "user_lines_removed": 0,
+      "agent_lines_added": 4225,
+      "agent_lines_removed": 141,
+      "user_added_per_file": {
+        ".claude/settings.local.json": 28
+      }
+    },
+    {
+      "checkpoint_number": 3,
+      "user_lines_added": 336,
+      "user_lines_removed": 62,
+      "agent_lines_added": 4225,
+      "agent_lines_removed": 141,
+      "user_added_per_file": {
+        ".claude/settings.local.json": 28,
+        "src/components/templates/medication-request.tsx": 308
+      },
+      "user_removed_per_file": {
+        "src/components/templates/medication-request.tsx": 62
+      }
+    },
+    {
+      "checkpoint_number": 4,
+      "user_lines_added": 125,
+      "user_lines_removed": 3,
+      "agent_lines_added": 4540,
+      "agent_lines_removed": 218,
+      "user_added_per_file": {
+        ".claude/settings.local.json": 28,
+        "src/components/templates/diagnosis.tsx": 1,
+        "src/components/templates/diagnosis/model.ts": 6,
+        "src/components/templates/diagnosis/use-diagnosis.ts": 2,
+        "src/components/ui/command.tsx": 1,
+        "src/components/ui/popover-list-styles.ts": 74,
+        "src/components/ui/select.tsx": 13
+      },
+      "user_removed_per_file": {
+        "src/components/templates/diagnosis/model.ts": 1,
+        "src/components/ui/command.tsx": 1,
+        "src/components/ui/select.tsx": 1
+      }
+    },
+    {
+      "checkpoint_number": 5,
+      "user_lines_added": 3555,
+      "user_lines_removed": 1189,
+      "agent_lines_added": 4637,
+      "agent_lines_removed": 221,
+      "user_added_per_file": {
+        ".claude/settings.local.json": 28,
+        "public/registry/care-ui/command/command.json": 1,
+        "public/registry/care-ui/select/select.json": 1,
+        "src/components/templates/diagnosis.tsx": 2,
+        "src/components/templates/diagnosis/choices.ts": 2,
+        "src/components/templates/diagnosis/date-pickers.tsx": 662,
+        "src/components/templates/diagnosis/desktop.tsx": 359,
+        "src/components/templates/diagnosis/mobile.tsx": 179,
+        "src/components/templates/diagnosis/model.ts": 187,
+        "src/components/templates/diagnosis/parts.tsx": 2,
+        "src/components/templates/diagnosis/use-diagnosis.ts": 74,
+        "src/components/templates/medication-request/mobile.tsx": 1414,
+        "src/components/templates/medication-request/model.ts": 644
+      },
+      "user_removed_per_file": {
+        "public/registry/care-ui/command/command.json": 1,
+        "public/registry/care-ui/select/select.json": 1,
+        "src/components/templates/diagnosis.tsx": 2,
+        "src/components/templates/diagnosis/date-pickers.tsx": 213,
+        "src/components/templates/diagnosis/desktop.tsx": 220,
+        "src/components/templates/diagnosis/mobile.tsx": 105,
+        "src/components/templates/diagnosis/model.ts": 22,
+        "src/components/templates/diagnosis/parts.tsx": 2,
+        "src/components/templates/medication-request/mobile.tsx": 598,
+        "src/components/templates/medication-request/model.ts": 25
+      }
+    },
+    {
+      "checkpoint_number": 6,
+      "user_lines_added": 28,
+      "user_lines_removed": 0,
+      "agent_lines_added": 8161,
+      "agent_lines_removed": 1407,
+      "user_added_per_file": {
+        ".claude/settings.local.json": 28
+      }
+    },
+    {
+      "checkpoint_number": 7,
+      "user_lines_added": 28,
+      "user_lines_removed": 0,
+      "agent_lines_added": 8163,
+      "agent_lines_removed": 1409,
+      "user_added_per_file": {
+        ".claude/settings.local.json": 28
+      }
+    },
+    {
+      "checkpoint_number": 8,
+      "user_lines_added": 38,
+      "user_lines_removed": 4,
+      "agent_lines_added": 8165,
+      "agent_lines_removed": 1409,
+      "user_added_per_file": {
+        ".claude/settings.local.json": 28,
+        "src/components/templates/medication-request.tsx": 7,
+        "src/components/templates/medication-request/model.ts": 3
+      },
+      "user_removed_per_file": {
+        "src/components/templates/medication-request.tsx": 4
+      }
+    },
+    {
+      "checkpoint_number": 9,
+      "user_lines_added": 1587,
+      "user_lines_removed": 564,
+      "agent_lines_added": 8174,
+      "agent_lines_removed": 1412,
+      "user_added_per_file": {
+        ".claude/settings.local.json": 28,
+        "src/components/templates/medication-request.tsx": 1556,
+        "src/components/templates/medication-request/model.ts": 3
+      },
+      "user_removed_per_file": {
+        "src/components/templates/medication-request.tsx": 559,
+        "src/components/templates/medication-request/model.ts": 5
+      }
+    },
+    {
+      "checkpoint_number": 10,
+      "user_lines_added": 28,
+      "user_lines_removed": 0,
+      "agent_lines_added": 9660,
+      "agent_lines_removed": 1903,
+      "user_added_per_file": {
+        ".claude/settings.local.json": 28
+      }
+    }
+  ]
+}
