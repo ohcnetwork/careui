@@ -226,6 +226,8 @@ export function useDiagnosisController({
           ...rest,
           id: createId(),
           existing: true,
+          // Added from history: a new record here, so it can be removed.
+          saved: false,
           bodySites: [...history.bodySites],
           note: undefined,
         });
@@ -332,14 +334,83 @@ export function isTypingTarget(target: EventTarget | null) {
   );
 }
 
-/** "⌥" on Apple platforms, "Alt" elsewhere. */
-export function altKeyLabel() {
-  return primaryModifierLabel() === "⌘" ? "⌥" : "Alt";
-}
-
 export function primaryModifierLabel() {
   return typeof navigator !== "undefined" &&
     /Mac|iPhone|iPad/.test(navigator.platform)
     ? "⌘"
     : "Ctrl";
+}
+
+/**
+ * While `active`, a list keeps its tallest height: a list that shrank with
+ * fewer results would let its popup flip above, below or beside its field as
+ * you type. A smaller window starts the hold again from what fits.
+ */
+export function useHoldTallest(
+  ref: React.RefObject<HTMLElement | null>,
+  active: boolean
+) {
+  React.useLayoutEffect(() => {
+    const list = ref.current;
+    if (!list || !active) return;
+    let tallest = 0;
+    const hold = () => {
+      const height = list.offsetHeight;
+      if (height <= tallest) return;
+      tallest = height;
+      list.style.minHeight = `${height}px`;
+    };
+    hold();
+    // The list grows inside the popup without a render here.
+    const observer = new ResizeObserver(hold);
+    observer.observe(list);
+    const release = () => {
+      tallest = 0;
+      list.style.minHeight = "";
+      hold();
+    };
+    window.addEventListener("resize", release);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", release);
+      list.style.minHeight = "";
+    };
+  }, [ref, active]);
+}
+
+/**
+ * Whether someone is typing in a field outside `bar` on a touch screen: the
+ * on-screen keyboard is up, and a bar stuck to the bottom would cover the
+ * field (a note at the end of the list). A field in a dialog or popup is
+ * above the page, which stays as it is.
+ */
+export function useTypingElsewhere(bar: React.RefObject<HTMLElement | null>) {
+  const [typing, setTyping] = React.useState(false);
+  React.useEffect(() => {
+    const touch = window.matchMedia("(pointer: coarse)");
+    const update = () => {
+      const field = document.activeElement;
+      setTyping(
+        touch.matches &&
+          field instanceof HTMLElement &&
+          (field.isContentEditable ||
+            field instanceof HTMLTextAreaElement ||
+            (field instanceof HTMLInputElement &&
+              !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/.test(
+                field.type
+              ))) &&
+          !bar.current?.contains(field) &&
+          !field.closest(
+            '[role="dialog"], [data-slot="popover-content"], [data-slot="combobox-content"]'
+          )
+      );
+    };
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", update);
+    return () => {
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("focusout", update);
+    };
+  }, [bar]);
+  return typing;
 }

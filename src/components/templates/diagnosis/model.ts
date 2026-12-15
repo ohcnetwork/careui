@@ -1,8 +1,6 @@
 import {
   differenceInCalendarDays,
   format,
-  isValid,
-  parse,
   parseISO,
   startOfDay,
   subDays,
@@ -46,6 +44,11 @@ export interface DiagnosisEntry {
   code: Coding;
   /** Carried over from an earlier encounter. Its onset is read-only. */
   existing: boolean;
+  /**
+   * Already saved as a record, so it can't be removed, only marked entered in
+   * error. A diagnosis added from history is `existing` but not yet saved.
+   */
+  saved?: boolean;
   /** ISO date (yyyy-MM-dd). Condition.onsetDateTime */
   onsetDate: string;
   /** Absent when verificationStatus is entered-in-error. */
@@ -169,7 +172,7 @@ export const VERIFICATION_OPTIONS: VerificationOption[] = [
   {
     value: "provisional",
     label: "Provisional",
-    meaning: "Working diagnosis, tentative",
+    meaning: "Tentative, still being assessed",
   },
   {
     value: "differential",
@@ -189,6 +192,19 @@ export const VERIFICATION_OPTIONS: VerificationOption[] = [
     destructive: true,
   },
 ];
+
+/**
+ * The verifications a diagnosis can take. Only a saved one can be marked
+ * entered in error; a new one is removed instead.
+ */
+export function verificationOptionsFor(entry: DiagnosisEntry) {
+  return VERIFICATION_OPTIONS.filter(
+    (option) =>
+      !option.destructive ||
+      entry.saved ||
+      entry.verificationStatus === option.value
+  );
+}
 
 export const VERIFICATION_BY_VALUE = new Map(
   VERIFICATION_OPTIONS.map((option) => [option.value, option])
@@ -296,30 +312,184 @@ export function onsetPresets(): DatePreset[] {
   ];
 }
 
-const TYPED_DATE_FORMATS = [
-  "yyyy-MM-dd",
-  "d MMM yyyy",
-  "d MMMM yyyy",
-  "d/M/yyyy",
-  "d-M-yyyy",
-  "d.M.yyyy",
-  "d MMM",
-  "d MMMM",
-  "d/M",
+// ─── Typed dates ─────────────────────────────────────────────────────────────
+
+/** Why a typed text isn't a date (yet). */
+export type TypedDateError =
+  /** Nothing typed. */
+  | "empty"
+  /** The start of something that could still become a date ("14/11/", "3 we"). */
+  | "incomplete"
+  | "unrecognised"
+  /** The right shape, but no such day (31/02/2026). */
+  | "nonexistent";
+
+export type TypedDateResult = { value: string } | { error: TypedDateError };
+
+const MONTH_NAMES = [
+  ["jan", "january"],
+  ["feb", "february"],
+  ["mar", "march"],
+  ["apr", "april"],
+  ["may"],
+  ["jun", "june"],
+  ["jul", "july"],
+  ["aug", "august"],
+  ["sep", "sept", "september"],
+  ["oct", "october"],
+  ["nov", "november"],
+  ["dec", "december"],
 ];
 
-/** Parses what a person types into a date field ("3 Dec", "03/12/2026", "2026-12-03"). */
-export function parseTypedDate(input: string): string | null {
-  const text = input.trim().replace(/\s+/g, " ");
-  if (!/\d/.test(text)) return null;
-  const reference = today();
-  for (const pattern of TYPED_DATE_FORMATS) {
-    const date = parse(text, pattern, reference);
-    if (isValid(date) && date.getFullYear() > 1900) {
-      return toISODate(startOfDay(date));
-    }
+const DURATION_UNITS: Record<string, "day" | "week" | "month" | "year"> = {
+  d: "day",
+  day: "day",
+  days: "day",
+  w: "week",
+  wk: "week",
+  wks: "week",
+  week: "week",
+  weeks: "week",
+  m: "month",
+  mo: "month",
+  mos: "month",
+  mon: "month",
+  mons: "month",
+  month: "month",
+  months: "month",
+  y: "year",
+  yr: "year",
+  yrs: "year",
+  year: "year",
+  years: "year",
+};
+
+const unitOf = (word: string) =>
+  Object.hasOwn(DURATION_UNITS, word) ? DURATION_UNITS[word] : undefined;
+const monthOf = (word: string) => {
+  const index = MONTH_NAMES.findIndex((names) => names.includes(word));
+  return index < 0 ? undefined : index + 1;
+};
+const startsAWord = (part: string, words: string[]) =>
+  words.some((word) => word.startsWith(part));
+
+/** A two-digit year: the latest year ending in it that isn't in the future. */
+function fullYear(text: string, reference: Date) {
+  if (text.length === 4) return Number(text);
+  const current = reference.getFullYear();
+  const year = Math.trunc(current / 100) * 100 + Number(text);
+  return year > current ? year - 100 : year;
+}
+
+/** The ISO day, or undefined when day, month and year make no such day. */
+function calendarDay(year: number, month: number, day: number) {
+  const date = new Date(year, month - 1, day);
+  date.setFullYear(year);
+  return date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+    ? toISODate(date)
+    : undefined;
+}
+
+/** A complete text read as a day, "nonexistent", or undefined when unread. */
+function readDate(text: string, reference: Date): string | null | undefined {
+  if (text === "t" || text === "today") return toISODate(reference);
+  if (text === "y" || text === "yesterday") {
+    return toISODate(subDays(reference, 1));
   }
-  return null;
+  const day = (y: number, m: number, d: number) => calendarDay(y, m, d) ?? null;
+
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) return day(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
+  // Day first: 14/11/2026, 14-11-26, 14.11
+  const numeric = text.match(/^(\d{1,2})([/.-])(\d{1,2})(?:\2(\d{4}|\d{2}))?$/);
+  if (numeric) {
+    const year = numeric[4]
+      ? fullYear(numeric[4], reference)
+      : reference.getFullYear();
+    return day(year, Number(numeric[3]), Number(numeric[1]));
+  }
+  // 14112026
+  const compact = text.match(/^(\d{2})(\d{2})(\d{4}|\d{2})$/);
+  if (compact) {
+    return day(
+      fullYear(compact[3], reference),
+      Number(compact[2]),
+      Number(compact[1])
+    );
+  }
+  // 12 Mar 2025, 12th march, 3 Dec
+  const named = text.match(
+    /^(\d{1,2})(?:st|nd|rd|th)?\s*([a-z]+)\.?(?:,?\s+(\d{4}|\d{2}))?$/
+  );
+  const month = named && monthOf(named[2]);
+  if (named && month) {
+    const year = named[3]
+      ? fullYear(named[3], reference)
+      : reference.getFullYear();
+    return day(year, month, Number(named[1]));
+  }
+  // How long ago: 3d, 2 weeks ago, 6m, 1 yr
+  const duration = text.match(/^(\d{1,4})\s*([a-z]+)(?:\s+ago)?$/);
+  const unit = duration && unitOf(duration[2]);
+  if (duration && unit) {
+    const amount = Number(duration[1]);
+    const back = {
+      day: subDays,
+      week: subWeeks,
+      month: subMonths,
+      year: subYears,
+    };
+    return toISODate(back[unit](reference, amount));
+  }
+  return undefined;
+}
+
+/** Whether a text could still become a date as more is typed. */
+function couldBecomeDate(text: string) {
+  if (/^\d{1,8}$/.test(text)) return true;
+  if (/^\d{1,2}(?:([/.-])(?:\d{1,2}(?:\1\d{0,3})?)?)?$/.test(text)) return true;
+  if (/^\d{4}-(?:\d{1,2}(?:-\d?)?)?$/.test(text)) return true;
+  if ("today".startsWith(text) || "yesterday".startsWith(text)) return true;
+  if (/^\d{1,2}[snrt]$/.test(text)) return true;
+  const words = text.match(
+    /^\d{1,4}(?:st|nd|rd|th)?\s*([a-z]*)(?:\s+([a-z]*))?$/
+  );
+  if (words) {
+    const [, word, ago] = words;
+    const months = MONTH_NAMES.flat();
+    if (ago === undefined) {
+      return startsAWord(word, [...Object.keys(DURATION_UNITS), ...months]);
+    }
+    return !!unitOf(word) && "ago".startsWith(ago);
+  }
+  const named = text.match(
+    /^\d{1,2}(?:st|nd|rd|th)?\s*([a-z]+)\.?,?\s+\d{1,3}$/
+  );
+  return !!named && !!monthOf(named[1]);
+}
+
+/**
+ * Reads what a person types into a date field: day-first dates (14/11/2026,
+ * 14-11-26, 14/11, 14112026), month names (12 Mar 2025, 3rd December), ISO
+ * (2026-12-03), how long ago (3d, 2 weeks ago, 6m, 1 yr) and today /
+ * yesterday. A two-digit year is the latest one that isn't in the future.
+ */
+export function parseDateInput(input: string): TypedDateResult {
+  const text = input.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!text) return { error: "empty" };
+  const read = readDate(text, today());
+  if (read) return { value: read };
+  if (read === null) return { error: "nonexistent" };
+  return { error: couldBecomeDate(text) ? "incomplete" : "unrecognised" };
+}
+
+/** The ISO day a text reads as, or null. */
+export function parseTypedDate(input: string): string | null {
+  const result = parseDateInput(input);
+  return "value" in result ? result.value : null;
 }
 
 /** Why an end date can't be used, or null when it can. */

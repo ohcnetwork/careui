@@ -9,6 +9,7 @@ import {
   History,
   Lock,
   MoreHorizontal,
+  Plus,
   Star,
   Stethoscope,
   Trash2,
@@ -58,6 +59,13 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
+import {
+  drawerList,
+  drawerListGroup,
+  drawerListHeader,
+  popoverListHeader,
+  popoverListLabel,
+} from "@/components/ui/popover-list-styles";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
@@ -65,12 +73,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 import { endDateChoice, onsetChoice } from "./choices";
-import {
-  COMMAND_HEADING_CLASS,
-  DatePresetList,
-  LIST_HEADING_CLASS,
-  OptionList,
-} from "./date-pickers";
+import { DatePresetList, OptionList } from "./date-pickers";
 import { DateRangePanel } from "./date-range-panel";
 import {
   type ClinicalStatus,
@@ -91,14 +94,15 @@ import {
   isEnteredInError,
   matchesQuery,
   matchesWords,
+  onsetPresets,
   SEVERITY_OPTIONS,
   type Severity,
   shortSiteLabel,
   STATUS_BY_VALUE,
   STATUS_OPTIONS,
   VERIFICATION_BY_VALUE,
-  VERIFICATION_OPTIONS,
   type VerificationStatus,
+  verificationOptionsFor,
 } from "./model";
 import { DateArrow, DatesLabel, Highlight, HistoryList } from "./parts";
 import {
@@ -106,6 +110,11 @@ import {
   type Favourites,
   useDiagnosisSearch,
 } from "./use-diagnosis";
+
+/** Search list groups, as the desktop popover's: a border between groups,
+ *  the heading in the popover-list label style. */
+const SEARCH_GROUP_CLASS =
+  "-mx-1 border-t px-1 py-1 first:border-t-0 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:min-h-8 **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:text-soft-foreground";
 
 type DrawerState =
   | { kind: "status"; id: string; step: "list" }
@@ -180,20 +189,24 @@ function MobileRow({
     entry.bodySites.map((site) => shortSiteLabel(site.display)).join(", "),
     entry.note?.trim() ? "Note" : "",
   ].filter(Boolean);
+  const isNew = !entry.saved;
 
   return (
     <Item
       asChild
       className={cn(
-        "flex-nowrap items-start gap-0 rounded-none border-0 py-4 pr-4 pl-0 text-left transition-colors duration-700",
+        "flex-nowrap items-start gap-0 rounded-none border-0 py-4 pr-4 pl-0 text-left",
         "active:bg-muted/60",
-        flash && "motion-safe:bg-primary-50 motion-safe:dark:bg-primary-950/40"
+        // Lights up at once, then fades back as the flash clears.
+        flash
+          ? "motion-safe:bg-primary-100 motion-safe:dark:bg-primary-400/15"
+          : "transition-colors duration-1000"
       )}
     >
       <button
         type="button"
         id={id}
-        aria-label={`${index + 1}. ${describeEntry(entry)}${issue ? `. ${issue}` : ""}. Open details`}
+        aria-label={`${index + 1}. ${describeEntry(entry)}${isNew ? ". New" : ""}${issue ? `. ${issue}` : ""}. Open details`}
         onClick={onOpen}
       >
         <span className="text-muted-foreground w-11 shrink-0 text-center text-sm leading-5.5 tabular-nums">
@@ -237,22 +250,30 @@ function MobileRow({
           </span>
           {!eie && (
             <span className="text-muted-foreground text-sm">
-              {[severity && `${severity.label} severity`, verification?.label]
+              {/* Added in this encounter, not saved yet. Here rather than
+                  after the name, which can be cut short. */}
+              {isNew && (
+                <Badge size="sm" className="me-1.5">
+                  New
+                </Badge>
+              )}
+              {[severity?.label, verification?.label]
                 .filter(Boolean)
                 .join(" · ")}
             </span>
           )}
-          <span className="text-muted-foreground text-xs">
-            <span className="font-mono">{entry.code.code}</span>
-            {meta.map((part) => (
-              <React.Fragment key={part}>
-                {" · "}
-                <span className={cn(part === "Note" && "font-semibold")}>
-                  {part}
-                </span>
-              </React.Fragment>
-            ))}
-          </span>
+          {meta.length > 0 && (
+            <span className="text-muted-foreground text-xs">
+              {meta.map((part, partIndex) => (
+                <React.Fragment key={part}>
+                  {partIndex > 0 && " · "}
+                  <span className={cn(part === "Note" && "font-semibold")}>
+                    {part}
+                  </span>
+                </React.Fragment>
+              ))}
+            </span>
+          )}
         </span>
       </button>
     </Item>
@@ -333,14 +354,14 @@ function DrawerHead({
   backLabel?: string;
 }) {
   return (
-    <DrawerHeader className="pb-2">
+    <DrawerHeader className={drawerListHeader}>
       <div className="flex items-center gap-1">
         {onBack && (
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="-ml-2 no-underline"
+            className="-ms-2 no-underline"
             aria-label={backLabel}
             onClick={onBack}
           >
@@ -349,7 +370,11 @@ function DrawerHead({
         )}
         <DrawerTitle className="text-lg font-semibold">{title}</DrawerTitle>
       </div>
-      {description && <DrawerDescription>{description}</DrawerDescription>}
+      {description && (
+        <DrawerDescription className="text-left">
+          {description}
+        </DrawerDescription>
+      )}
     </DrawerHeader>
   );
 }
@@ -393,7 +418,12 @@ export function DiagnosisMobile({
   const [drawer, setDrawer] = React.useState<DrawerState | null>(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [siteQuery, setSiteQuery] = React.useState("");
-  const [flashId, setFlashId] = React.useState<string | null>(null);
+  // Rows to flash on the list: those the card changed or added.
+  const [flashIds, setFlashIds] = React.useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  // The list as it was when the card opened.
+  const snapshotRef = React.useRef<DiagnosisEntry[]>([]);
   const [saving, setSaving] = React.useState(false);
   const [savedValue, setSavedValue] = React.useState<DiagnosisEntry[] | null>(
     null
@@ -416,12 +446,13 @@ export function DiagnosisMobile({
   );
 
   React.useEffect(() => {
-    if (!flashId) return;
-    const timer = window.setTimeout(() => setFlashId(null), 1300);
+    if (flashIds.size === 0) return;
+    const timer = window.setTimeout(() => setFlashIds(new Set()), 1500);
     return () => window.clearTimeout(timer);
-  }, [flashId]);
+  }, [flashIds]);
 
   const openCard = (id: string) => {
+    if (!cardOpen) snapshotRef.current = value;
     if (cardOpen && focusId && focusId !== id) {
       // Already open: swap to the other diagnosis in place.
       setSwap((n) => n + 1);
@@ -437,10 +468,16 @@ export function DiagnosisMobile({
       setQuery("");
     }
     setCardOpen(false);
-    if (focusId) {
-      setFlashId(focusId);
-      cardReturnRef.current = rowId(focusId);
-    }
+    // Flash what the card changed or added. With nothing changed, the row
+    // that was open flashes, so the eye finds its place.
+    const before = new Map(
+      snapshotRef.current.map((entry) => [entry.id, entry])
+    );
+    const changed = value
+      .filter((entry) => before.get(entry.id) !== entry)
+      .map((entry) => entry.id);
+    setFlashIds(new Set(changed.length ? changed : focusId ? [focusId] : []));
+    if (focusId) cardReturnRef.current = rowId(focusId);
   };
 
   // Keep focus on an equivalent control after a remove or an undo.
@@ -464,7 +501,7 @@ export function DiagnosisMobile({
         },
         onRestore: (id) => {
           if (cardOpen) return;
-          setFlashId(id);
+          setFlashIds(new Set([id]));
           focusById(`${baseId}-row-${id}`);
         },
       }),
@@ -483,7 +520,7 @@ export function DiagnosisMobile({
         past: history.filter((h) => !listed.has(h.code.code)),
         sections: [
           {
-            heading: "Favourites",
+            heading: "Starred",
             items: starredList.filter(
               (c) => !listed.has(c.code) && !historyCodes.has(c.code)
             ),
@@ -504,7 +541,7 @@ export function DiagnosisMobile({
       past: history.filter((h) => matchesQuery(h.code, search)),
       sections: [
         {
-          heading: "Favourites",
+          heading: "Starred",
           items: starredList.filter(
             (c) => matchesQuery(c, search) && !historyCodes.has(c.code)
           ),
@@ -662,8 +699,9 @@ export function DiagnosisMobile({
       return (
         <>
           <DrawerHead title="Status" description={name} />
-          <DrawerBody className="flex flex-col gap-2 pt-0">
+          <DrawerBody className={cn(drawerList, "pt-0")}>
             <OptionList
+              grouped
               label="Status"
               value={entry.clinicalStatus}
               options={STATUS_OPTIONS.map((option, index) => ({
@@ -889,11 +927,12 @@ export function DiagnosisMobile({
       return (
         <>
           <DrawerHead title="Verification" description={name} />
-          <DrawerBody className="pt-0">
+          <DrawerBody className={cn(drawerList, "pt-0")}>
             <OptionList
+              grouped
               label="Verification"
               value={entry.verificationStatus}
-              options={VERIFICATION_OPTIONS.map((option) => ({
+              options={verificationOptionsFor(entry).map((option) => ({
                 value: option.value,
                 label: option.label,
                 meaning: option.meaning,
@@ -933,14 +972,16 @@ export function DiagnosisMobile({
         });
       const renderSites = (heading: string, sites: Coding[]) =>
         sites.length > 0 && (
-          <div role="group" aria-label={heading}>
-            <p className={LIST_HEADING_CLASS}>{heading}</p>
+          <div role="group" aria-label={heading} className={drawerListGroup}>
+            <p aria-hidden="true" className={popoverListLabel}>
+              {heading}
+            </p>
             {sites.map((site) => (
               <Item
                 key={site.code}
                 asChild
                 size="sm"
-                className="active:bg-muted min-h-12 flex-nowrap"
+                className="active:bg-muted min-h-12 flex-nowrap px-2"
               >
                 <label>
                   <Checkbox
@@ -956,7 +997,7 @@ export function DiagnosisMobile({
       return (
         <>
           <DrawerHead title="Body site" description="Select all that apply" />
-          <div className="mx-auto w-full max-w-lg px-4 pb-2">
+          <div className={popoverListHeader}>
             <Input
               type="search"
               className="h-12 text-base md:text-base"
@@ -966,7 +1007,7 @@ export function DiagnosisMobile({
               onChange={(event) => setSiteQuery(event.target.value)}
             />
           </div>
-          <DrawerBody className="pt-0">
+          <DrawerBody className={cn(drawerList, "py-0")}>
             {renderSites("Selected", pinned)}
             {renderSites(pinned.length ? "All sites" : "Sites", rest)}
             {!pinned.length && !rest.length && (
@@ -1037,10 +1078,14 @@ export function DiagnosisMobile({
                 "relative in-data-[slot=drawer-content]:flex-none")
         )}
       >
-        <div className="flex items-center gap-1">
-          <div className="min-w-0 flex-1 **:data-[slot=command-input-wrapper]:px-0">
+        <div className="flex items-center gap-2">
+          {/* The add field, as care_fe's: a primary border on the page's
+              background. */}
+          <div className="**:data-[slot=input-group]:border-primary **:data-[slot=input-group]:bg-background min-w-0 flex-1 **:data-[slot=command-input-wrapper]:px-0">
             <CommandInput
               ref={where === "list" ? listSearchRef : undefined}
+              // The card's search opens from "Add another", ready to type.
+              autoFocus={where === "card"}
               data-search={where}
               aria-label="Search diagnosis to add"
               placeholder={
@@ -1074,12 +1119,25 @@ export function DiagnosisMobile({
               Cancel
             </Button>
           )}
+          {!active && where === "list" && history.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              aria-label="Diagnosis history"
+              aria-haspopup="dialog"
+              onClick={() => openDrawer({ kind: "history" })}
+            >
+              <History aria-hidden="true" data-icon="inline-start" />
+              History
+            </Button>
+          )}
         </div>
         {active && (
           <CommandList className="-mx-1 max-h-none min-h-0 flex-1 px-1 pb-4">
             {groups.past.length > 0 && (
               <CommandGroup
-                className={COMMAND_HEADING_CLASS}
+                className={SEARCH_GROUP_CLASS}
                 heading={
                   search ? "Past diagnoses" : "Past diagnoses for this patient"
                 }
@@ -1103,7 +1161,7 @@ export function DiagnosisMobile({
                   <CommandGroup
                     key={section.heading}
                     heading={section.heading}
-                    className={COMMAND_HEADING_CLASS}
+                    className={SEARCH_GROUP_CLASS}
                   >
                     {section.items.map((coding) => (
                       <SearchResult
@@ -1164,6 +1222,9 @@ export function DiagnosisMobile({
     const severityLabelId = `${baseId}-severity-${entry.id}`;
     const sites = entry.bodySites.map((site) => shortSiteLabel(site.display));
     const onset = formatLongDate(entry.onsetDate);
+    const onsetPreset = entry.existing
+      ? undefined
+      : onsetPresets().find((preset) => preset.value === entry.onsetDate);
     const endStatus =
       !eie && isEndedStatus(entry.clinicalStatus)
         ? (entry.clinicalStatus as ClinicalStatus)
@@ -1175,19 +1236,20 @@ export function DiagnosisMobile({
           inert={searchIn === "card"}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <div className="border-b px-1.5 pb-1">
+          <div className="@container border-b px-2 pb-1">
             <div className="flex items-center gap-0.5">
               <Button
                 type="button"
                 variant="ghost"
                 size="lg"
-                className="mr-auto"
+                className="me-auto min-w-0 shrink"
                 onClick={closeCard}
               >
                 <ChevronLeft aria-hidden="true" data-icon="inline-start" />
-                All diagnoses
+                <span className="truncate">All diagnoses</span>
               </Button>
-              <span className="text-muted-foreground px-1 text-sm whitespace-nowrap tabular-nums">
+              {/* On the narrowest phones the arrows stay; the count goes. */}
+              <span className="text-muted-foreground px-1 text-sm whitespace-nowrap tabular-nums @max-xs:hidden">
                 {index + 1} of {value.length}
               </span>
               <Button
@@ -1221,15 +1283,22 @@ export function DiagnosisMobile({
                       size="icon-lg"
                       id={`${baseId}-actions-${entry.id}`}
                       className="no-underline"
+                      // A saved diagnosis already marked has nothing left to
+                      // do here: Verification undoes the mark.
+                      disabled={!!entry.saved && eie}
                       aria-label={`Actions for ${entry.code.display}`}
                     />
                   }
                 >
                   <MoreHorizontal aria-hidden="true" />
                 </DropdownMenuTrigger>
+                {/* One action: a saved diagnosis is marked entered in error,
+                    one added in this encounter is removed (its toast offers
+                    Undo). */}
                 <DropdownMenuContent align="end" className="w-auto min-w-48">
-                  {entry.existing && !isEnteredInError(entry) && (
+                  {entry.saved ? (
                     <DropdownMenuItem
+                      variant="destructive"
                       onClick={() =>
                         controller.setVerification(entry.id, "entered-in-error")
                       }
@@ -1237,15 +1306,15 @@ export function DiagnosisMobile({
                       <Ban aria-hidden="true" />
                       Mark as entered in error
                     </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => controller.remove(entry.id)}
+                    >
+                      <Trash2 aria-hidden="true" />
+                      Remove diagnosis
+                    </DropdownMenuItem>
                   )}
-                  {/* The toast after removing offers Undo. */}
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onClick={() => controller.remove(entry.id)}
-                  >
-                    <Trash2 aria-hidden="true" />
-                    Remove diagnosis
-                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -1255,22 +1324,18 @@ export function DiagnosisMobile({
             key={`${entry.id}-${swap}`}
             className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-6 motion-safe:duration-300"
           >
-            <h3
-              ref={cardTitleRef}
-              id={titleId}
-              tabIndex={-1}
-              className={cn(
-                "text-[19px] leading-snug font-bold outline-none",
-                eie && "text-muted-foreground line-through"
-              )}
-            >
-              {entry.code.display}
-            </h3>
-            <div className="mt-1 mb-3 flex flex-wrap items-center gap-1.5">
-              <span className="text-muted-foreground font-mono text-xs">
-                {entry.code.code}
-              </span>
-              {entry.existing && <Badge variant="neutral">Existing</Badge>}
+            <div className="mb-3 flex flex-col items-start gap-1.5">
+              <h3
+                ref={cardTitleRef}
+                id={titleId}
+                tabIndex={-1}
+                className={cn(
+                  "text-lg leading-snug font-bold outline-none",
+                  eie && "text-muted-foreground line-through"
+                )}
+              >
+                {entry.code.display}
+              </h3>
               {eie && <Badge variant="destructive">Entered in error</Badge>}
             </div>
 
@@ -1281,7 +1346,9 @@ export function DiagnosisMobile({
                 sites.length ? (
                   `${sites.slice(0, 2).join(", ")}${sites.length > 2 ? ` +${sites.length - 2}` : ""}`
                 ) : (
-                  <span className="text-muted-foreground font-normal">Add</span>
+                  <span className="text-placeholder-foreground font-normal">
+                    Add body site
+                  </span>
                 )
               }
               ariaLabel={`Body site: ${entry.bodySites.map((site) => site.display).join(", ") || "none"}. Change`}
@@ -1325,6 +1392,9 @@ export function DiagnosisMobile({
                       <span className="text-placeholder-foreground">end?</span>
                     )}
                   </>
+                ) : onsetPreset ? (
+                  // A quick pick reads as picked: "1 week ago · 1 Dec".
+                  `${onsetPreset.label} · ${formatShortDate(entry.onsetDate)}`
                 ) : (
                   onset
                 )
@@ -1337,7 +1407,9 @@ export function DiagnosisMobile({
                     : undefined
                   : entry.existing
                     ? "Recorded in an earlier encounter"
-                    : formatRelative(entry.onsetDate))
+                    : onsetPreset
+                      ? undefined
+                      : formatRelative(entry.onsetDate))
               }
               subError={!!issue}
               locked={entry.existing && !endStatus}
@@ -1428,7 +1500,7 @@ export function DiagnosisMobile({
               <Textarea
                 id={`${baseId}-note-${entry.id}`}
                 className="min-h-21 text-base md:text-base"
-                placeholder="Add a note"
+                placeholder="Add note"
                 value={entry.note ?? ""}
                 onChange={(event) =>
                   controller.update(entry.id, {
@@ -1439,8 +1511,26 @@ export function DiagnosisMobile({
             </div>
           </div>
         </div>
-        {/* "Add another diagnosis" stays pinned to the card's bottom. */}
-        {renderSearch("card")}
+        {/* Add another opens the card's search over the card; Done goes back
+            to the list, where the rows this card changed flash. */}
+        <div
+          inert={searchIn === "card"}
+          className="bg-background grid shrink-0 grid-cols-2 gap-2 border-t px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="xl"
+            onClick={() => setSearchIn("card")}
+          >
+            <Plus aria-hidden="true" data-icon="inline-start" />
+            Add another
+          </Button>
+          <Button type="button" size="xl" onClick={closeCard}>
+            Done
+          </Button>
+        </div>
+        {searchIn === "card" && renderSearch("card")}
         {/* Pickers opened from the card stack on top of its drawer. */}
         {pickerDrawer}
       </div>
@@ -1540,7 +1630,7 @@ export function DiagnosisMobile({
                       entry={entry}
                       index={index}
                       issue={issues.get(entry.id)}
-                      flash={flashId === entry.id}
+                      flash={flashIds.has(entry.id)}
                       onOpen={() => openCard(entry.id)}
                     />
                   </div>
@@ -1550,18 +1640,6 @@ export function DiagnosisMobile({
                 Tap a diagnosis to edit it.
               </p>
             </>
-          )}
-          {history.length > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-4 w-full"
-              aria-haspopup="dialog"
-              onClick={() => openDrawer({ kind: "history" })}
-            >
-              <History aria-hidden="true" />
-              Diagnosis history
-            </Button>
           )}
         </div>
 
@@ -1637,24 +1715,20 @@ function SearchResult({
       value={value}
       onSelect={onSelect}
       className={cn(
-        "h-auto min-h-14 gap-3 rounded-lg px-2 py-2 md:h-auto [&>svg:last-child]:hidden",
-        onToggleStar && "pr-13"
+        "h-auto min-h-12 gap-2 rounded-sm px-2 py-1.5 md:h-auto [&>svg:last-child]:hidden",
+        onToggleStar && "pe-13"
       )}
     >
+      {/* Names only: the code adds noise here. */}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-base">
           <Highlight text={coding.display} query={query} />
         </span>
-        <span className="text-muted-foreground text-sm">
-          <span className="font-mono text-xs">
-            <Highlight text={coding.code} query={query} prefixOnly />
-          </span>
-          {sub && ` · ${sub}`}
-        </span>
+        {sub && <span className="text-muted-foreground text-sm">{sub}</span>}
       </span>
       {inList && (
-        <Badge variant="neutral" size="md">
-          In list
+        <Badge variant="neutral" size="sm">
+          Already added
         </Badge>
       )}
     </CommandItem>

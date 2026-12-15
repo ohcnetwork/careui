@@ -32,17 +32,13 @@ import {
   ComboboxItem,
   ComboboxLabel,
   ComboboxList,
-  ComboboxSeparator,
   ComboboxTrigger,
 } from "@/components/ui/combobox";
 import { DataTable } from "@/components/ui/data-table";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -63,12 +59,21 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import {
+  popoverList,
+  popoverListAction,
+  popoverListGroup,
+  popoverListHeader,
+  popoverListItem,
+  popoverListItemWithAction,
+  popoverListLabel,
+  popoverListRowHeight,
+} from "@/components/ui/popover-list-styles";
+import {
   Select,
   SelectContent,
   SelectGroup,
   SelectItem,
   SelectLabel,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -106,15 +111,21 @@ import {
   STATUS_BY_VALUE,
   STATUS_OPTIONS,
   VERIFICATION_BY_VALUE,
-  VERIFICATION_OPTIONS,
   type VerificationStatus,
+  verificationOptionsFor,
 } from "./model";
+import {
+  isStarShortcut,
+  STAR_SHORTCUT_ARIA,
+  STAR_SHORTCUT_KEYS,
+} from "../star-shortcut";
 import { DateArrow, DatesLabel, Highlight, HistoryList } from "./parts";
 import {
   type DiagnosisController,
   type Favourites,
-  altKeyLabel,
   isTypingTarget,
+  useHoldTallest,
+  useTypingElsewhere,
   primaryModifierLabel,
   useDiagnosisSearch,
 } from "./use-diagnosis";
@@ -196,7 +207,7 @@ function StackedLabel({ children }: { children: React.ReactNode }) {
   return (
     <span
       aria-hidden="true"
-      className="text-muted-foreground mb-1 hidden text-xs font-medium @max-[62rem]:block"
+      className="text-muted-foreground mb-1 hidden text-xs font-medium @max-4xl:block"
     >
       {children}
     </span>
@@ -210,37 +221,33 @@ function NameCell({ row }: CellProps) {
   const entry = row.original;
   const eie = isEnteredInError(entry);
   return (
+    // Takes focus on a click (not Tab), so the next Tab reaches the body
+    // site. The row's outline shows the focus.
     <div
-      className="flex min-w-0 flex-col gap-0.5"
+      id={`${entry.id}-row-head`}
+      tabIndex={-1}
+      data-row-head
+      className="flex min-w-0 flex-col items-start gap-1 outline-none"
       data-diagnosis-row-id={entry.id}
       data-row-active={activeId === entry.id ? true : undefined}
     >
       <p
         className={cn(
-          "font-semibold [overflow-wrap:anywhere]",
+          "py-1 font-semibold [overflow-wrap:anywhere]",
           eie && "text-muted-foreground line-through"
         )}
       >
-        <span className="text-muted-foreground mr-1.5 hidden font-normal tabular-nums @max-[62rem]:inline">
+        {/* Below a 72rem table the number moves in front of the name. */}
+        <span className="text-muted-foreground me-1.5 hidden font-normal tabular-nums @max-6xl:inline">
           {row.index + 1}.
         </span>
         {entry.code.display}
       </p>
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-muted-foreground text-sm font-normal">
-          {entry.code.code}
-        </span>
-        {entry.existing && (
-          <Badge variant="neutral" size="sm">
-            Existing
-          </Badge>
-        )}
-        {eie && (
-          <Badge variant="destructive" size="sm">
-            Entered in error
-          </Badge>
-        )}
-      </span>
+      {eie && (
+        <Badge variant="destructive" size="sm">
+          Entered in error
+        </Badge>
+      )}
     </div>
   );
 }
@@ -408,12 +415,12 @@ function DatesPicker({ entry }: { entry: DiagnosisEntry }) {
             {entry.existing ? (
               <Lock
                 aria-hidden="true"
-                className="text-muted-foreground hidden size-3.5 shrink-0 @min-[70rem]:block"
+                className="text-muted-foreground hidden size-3.5 shrink-0 @6xl:block"
               />
             ) : (
               <CalendarDays
                 aria-hidden="true"
-                className="text-muted-foreground hidden size-4 shrink-0 @min-[70rem]:block"
+                className="text-muted-foreground hidden size-4 shrink-0 @6xl:block"
               />
             )}
             {summary}
@@ -565,11 +572,7 @@ function StatusPicker({ entry }: { entry: DiagnosisEntry }) {
           <SelectValue>
             {shown ? (
               <>
-                <Indicator
-                  variant="outlined"
-                  tone={shown.indicatorTone}
-                  className="hidden @min-[70rem]:inline-block"
-                />
+                <Indicator variant="outlined" tone={shown.indicatorTone} />
                 <span className="truncate">{shown.label}</span>
               </>
             ) : (
@@ -584,36 +587,30 @@ function StatusPicker({ entry }: { entry: DiagnosisEntry }) {
           alignItemWithTrigger={false}
           className="w-auto min-w-72"
         >
+          {/* Each group after the first starts with the group's border. */}
           {(["Ongoing", "Ended — asks for the end date"] as const).map(
             (group, index) => (
-              <React.Fragment key={group}>
-                {index > 0 && <SelectSeparator />}
-                <SelectGroup>
-                  <SelectLabel>{group}</SelectLabel>
-                  {STATUS_OPTIONS.filter(
-                    (option) => option.ended === (index === 1)
-                  ).map((option) => (
-                    <SelectItem
-                      key={option.value}
-                      value={option.value}
-                      label={option.label}
-                      className="items-start"
-                    >
-                      <Indicator
-                        variant="outlined"
-                        tone={option.indicatorTone}
-                        className="mt-1.5"
-                      />
-                      <span className="flex flex-col">
-                        <span>{option.label}</span>
-                        <span className="text-muted-foreground text-xs">
-                          {option.meaning}
-                        </span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </React.Fragment>
+              <SelectGroup key={group}>
+                <SelectLabel className={popoverListLabel}>{group}</SelectLabel>
+                {STATUS_OPTIONS.filter(
+                  (option) => option.ended === (index === 1)
+                ).map((option) => (
+                  <SelectItem
+                    key={option.value}
+                    value={option.value}
+                    label={option.label}
+                    description={option.meaning}
+                    className={popoverListRowHeight}
+                  >
+                    <Indicator
+                      variant="outlined"
+                      tone={option.indicatorTone}
+                      className="self-center"
+                    />
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
             )
           )}
         </SelectContent>
@@ -670,11 +667,18 @@ function SeveritySelect({ entry }: { entry: DiagnosisEntry }) {
           alignItemWithTrigger={false}
           className="w-auto min-w-40"
         >
-          {SEVERITY_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
+          {/* The group insets the rows from the popup's edges. */}
+          <SelectGroup>
+            {SEVERITY_OPTIONS.map((option) => (
+              <SelectItem
+                key={option.value}
+                value={option.value}
+                className={popoverListRowHeight}
+              >
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
         </SelectContent>
       </Select>
     </>
@@ -684,6 +688,7 @@ function SeveritySelect({ entry }: { entry: DiagnosisEntry }) {
 function VerificationSelect({ entry }: { entry: DiagnosisEntry }) {
   const { ctrl } = useGrid();
   const current = VERIFICATION_BY_VALUE.get(entry.verificationStatus);
+  const options = verificationOptionsFor(entry);
   return (
     <>
       <StackedLabel>Verification</StackedLabel>
@@ -702,7 +707,7 @@ function VerificationSelect({ entry }: { entry: DiagnosisEntry }) {
           onKeyDown={(event: BaseUIKeyboardEvent) => {
             if (!isLetterKey(event)) return;
             const next = nextByLetter(
-              VERIFICATION_OPTIONS,
+              options,
               entry.verificationStatus,
               event.key
             );
@@ -728,33 +733,33 @@ function VerificationSelect({ entry }: { entry: DiagnosisEntry }) {
           alignItemWithTrigger={false}
           className="w-auto min-w-64"
         >
-          {VERIFICATION_OPTIONS.map((option) => (
-            <React.Fragment key={option.value}>
-              {option.destructive && <SelectSeparator />}
-              <SelectItem
-                value={option.value}
-                label={option.label}
-                className={cn(
-                  option.destructive &&
-                    "text-destructive focus:text-destructive"
-                )}
-              >
-                <span className="flex flex-col">
-                  <span>{option.label}</span>
-                  <span
+          {/* Entered in error (a saved diagnosis only) is a group of its own,
+              set apart by the group's border. */}
+          {[false, true].map((destructive) => {
+            const group = options.filter(
+              (option) => !!option.destructive === destructive
+            );
+            if (!group.length) return null;
+            return (
+              <SelectGroup key={String(destructive)}>
+                {group.map((option) => (
+                  <SelectItem
+                    key={option.value}
+                    value={option.value}
+                    label={option.label}
+                    description={option.meaning}
                     className={cn(
-                      "text-xs",
-                      option.destructive
-                        ? "text-destructive"
-                        : "text-muted-foreground"
+                      popoverListRowHeight,
+                      option.destructive &&
+                        "text-destructive focus:text-destructive **:data-[slot=select-item-description]:text-destructive"
                     )}
                   >
-                    {option.meaning}
-                  </span>
-                </span>
-              </SelectItem>
-            </React.Fragment>
-          ))}
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            );
+          })}
         </SelectContent>
       </Select>
     </>
@@ -786,6 +791,36 @@ function BodySitePicker({ entry }: { entry: DiagnosisEntry }) {
   ].filter((group) => group.items.length > 0);
   const [first, ...rest] = entry.bodySites;
   const names = entry.bodySites.map((site) => site.display).join(", ");
+  const listRef = React.useRef<HTMLDivElement>(null);
+  useHoldTallest(listRef, open);
+
+  // Tab moves from the search through the footer, then closes the picker and
+  // focuses the field, as Esc does; Shift+Tab from the search goes straight
+  // back to the field. Focus never leaves into the page behind the popup.
+  const handleTab = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    const stops = [
+      event.currentTarget.querySelector<HTMLElement>("input"),
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        '[data-slot="filter-footer"] button'
+      ),
+    ].filter((stop): stop is HTMLElement => !!stop);
+    const index = stops.indexOf(event.target as HTMLElement);
+    if (index < 0) return;
+    event.preventDefault();
+    const next = stops[index + (event.shiftKey ? -1 : 1)];
+    if (next) {
+      next.focus();
+      return;
+    }
+    setOpen(false);
+    setQuery("");
+    requestAnimationFrame(() =>
+      document.getElementById(`${entry.id}-site`)?.focus()
+    );
+  };
 
   return (
     <>
@@ -836,7 +871,7 @@ function BodySitePicker({ entry }: { entry: DiagnosisEntry }) {
               </>
             ) : (
               <span className="text-placeholder-foreground truncate">
-                Add site
+                Add body site
               </span>
             )}
           </span>
@@ -844,38 +879,49 @@ function BodySitePicker({ entry }: { entry: DiagnosisEntry }) {
         <ComboboxContent
           sideOffset={2}
           className="flex w-(--anchor-width) min-w-80 flex-col"
+          onKeyDown={handleTab}
         >
-          <ComboboxInput
-            showTrigger={false}
-            className="h-12! rounded-sm bg-transparent! md:h-10!"
-            aria-label="Search body sites"
-            placeholder="Search body site"
-            onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
-              const input = event.currentTarget;
-              const optionId = input.getAttribute("aria-activedescendant");
-              const code = optionId
-                ? document.getElementById(optionId)?.dataset.siteCode
-                : undefined;
-              if (!code || selected.includes(code)) return;
-              // The pick moves up into Selected, one row above the highlight,
-              // so step down once to land on the site that came after it.
-              requestAnimationFrame(() =>
-                input.dispatchEvent(
-                  new KeyboardEvent("keydown", {
-                    key: "ArrowDown",
-                    bubbles: true,
-                    cancelable: true,
-                  })
-                )
-              );
-            }}
-          />
-          <ComboboxEmpty>No body sites found.</ComboboxEmpty>
-          <ComboboxList showScrollbar className="min-h-0 flex-1">
-            {(group: { value: string; items: string[] }, index: number) => (
-              <ComboboxGroup key={group.value} items={group.items}>
-                <ComboboxLabel className="px-2 py-2 text-xs font-medium">
+          <div className={popoverListHeader}>
+            <ComboboxInput
+              showTrigger={false}
+              className="w-full rounded-sm"
+              aria-label="Search body sites"
+              placeholder="Search body site"
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                const input = event.currentTarget;
+                const optionId = input.getAttribute("aria-activedescendant");
+                const code = optionId
+                  ? document.getElementById(optionId)?.dataset.siteCode
+                  : undefined;
+                if (!code || selected.includes(code)) return;
+                // The pick moves up into Selected, one row above the highlight,
+                // so step down once to land on the site that came after it.
+                requestAnimationFrame(() =>
+                  input.dispatchEvent(
+                    new KeyboardEvent("keydown", {
+                      key: "ArrowDown",
+                      bubbles: true,
+                      cancelable: true,
+                    })
+                  )
+                );
+              }}
+            />
+          </div>
+          <ComboboxEmpty className="py-4">No body sites found.</ComboboxEmpty>
+          <ComboboxList
+            ref={listRef}
+            showScrollbar
+            className={cn(popoverList, "max-h-64 min-h-0 flex-1")}
+          >
+            {(group: { value: string; items: string[] }) => (
+              <ComboboxGroup
+                key={group.value}
+                items={group.items}
+                className={popoverListGroup}
+              >
+                <ComboboxLabel className={popoverListLabel}>
                   {group.value}
                 </ComboboxLabel>
                 <ComboboxCollection>
@@ -884,13 +930,12 @@ function BodySitePicker({ entry }: { entry: DiagnosisEntry }) {
                       key={code}
                       value={code}
                       data-site-code={code}
-                      className="min-h-10 whitespace-normal"
+                      className={cn(popoverListItem, "whitespace-normal")}
                     >
                       {byCode.get(code)?.display ?? code}
                     </ComboboxItem>
                   )}
                 </ComboboxCollection>
-                {index < groups.length - 1 && <ComboboxSeparator />}
               </ComboboxGroup>
             )}
           </ComboboxList>
@@ -907,9 +952,21 @@ function BodySitePicker({ entry }: { entry: DiagnosisEntry }) {
   );
 }
 
+/**
+ * A row's one action, from its ⋯ menu or ⌥⌫: a saved diagnosis is marked
+ * entered in error (Verification undoes it), a new one is removed.
+ */
+function runRowAction(ctrl: DiagnosisController, entry: DiagnosisEntry) {
+  if (!entry.saved) {
+    ctrl.remove(entry.id);
+  } else if (!isEnteredInError(entry)) {
+    ctrl.setVerification(entry.id, "entered-in-error");
+  }
+}
+
 function RowActions({ entry }: { entry: DiagnosisEntry }) {
   const { ctrl } = useGrid();
-  const eie = isEnteredInError(entry);
+  const saved = !!entry.saved;
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
@@ -919,6 +976,8 @@ function RowActions({ entry }: { entry: DiagnosisEntry }) {
           size="icon"
           id={`${entry.id}-actions`}
           data-col="actions"
+          // A saved diagnosis already marked has nothing left to do here.
+          disabled={saved && isEnteredInError(entry)}
           aria-label={`Actions for ${entry.code.display}`}
           className="no-underline"
         >
@@ -926,24 +985,12 @@ function RowActions({ entry }: { entry: DiagnosisEntry }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto min-w-60">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Actions</DropdownMenuLabel>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        {entry.existing && !eie && (
-          <DropdownMenuItem
-            onClick={() => ctrl.setVerification(entry.id, "entered-in-error")}
-          >
-            <Ban aria-hidden="true" />
-            Mark as entered in error
-          </DropdownMenuItem>
-        )}
         <DropdownMenuItem
           variant="destructive"
-          onClick={() => ctrl.remove(entry.id)}
+          onClick={() => runRowAction(ctrl, entry)}
         >
-          <Trash2 aria-hidden="true" />
-          {entry.existing ? "Remove from this encounter" : "Remove diagnosis"}
+          {saved ? <Ban aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+          {saved ? "Mark as entered in error" : "Remove diagnosis"}
           <DropdownMenuShortcut>⌥⌫</DropdownMenuShortcut>
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -951,7 +998,10 @@ function RowActions({ entry }: { entry: DiagnosisEntry }) {
   );
 }
 
-/** Active rows get a note field; others show "Note: …" only when there is one. */
+/**
+ * The active row's note is a field; other rows show "Note: …" when they have
+ * one, and a row without a note has no second line until it's active.
+ */
 function NoteRow({ entry }: { entry: DiagnosisEntry }) {
   const { ctrl, activeId, setActiveId } = useGrid();
   const [focusOnMount, setFocusOnMount] = React.useState(false);
@@ -962,6 +1012,9 @@ function NoteRow({ entry }: { entry: DiagnosisEntry }) {
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
+
+  // Hidden by the grid (see gridClassName): no second line.
+  if (!isActive && !entry.note) return <div data-note-empty />;
 
   if (!isActive && entry.note) {
     // Same box as the textarea, so activating a row doesn't shift the rows below.
@@ -1011,7 +1064,8 @@ const columns: ColumnDef<DiagnosisEntry>[] = [
     header: "Sl.",
     cell: ({ row }) => `${row.index + 1}.`,
     meta: {
-      className: "w-12 text-center text-muted-foreground @max-[62rem]:hidden",
+      // Below a 72rem table the number moves in front of the name.
+      className: "w-10 text-center text-muted-foreground @max-6xl:hidden",
       spanExpandedRow: true,
     },
   },
@@ -1020,8 +1074,8 @@ const columns: ColumnDef<DiagnosisEntry>[] = [
     header: "Diagnosis",
     cell: ({ row }) => <NameCell row={row} />,
     meta: {
-      className:
-        "w-[22%] whitespace-normal @max-[62rem]:col-span-full @max-[62rem]:pr-12",
+      // No width: the name takes the room the fixed columns leave.
+      className: "whitespace-normal @max-4xl:col-span-full @max-4xl:pr-12",
       spanExpandedRow: true,
     },
   },
@@ -1029,31 +1083,33 @@ const columns: ColumnDef<DiagnosisEntry>[] = [
     id: "site",
     header: "Body site",
     cell: ({ row }) => <BodySitePicker entry={row.original} />,
-    meta: { className: "@max-[62rem]:col-span-full" },
+    meta: { className: "w-40 @6xl:w-44 @max-4xl:col-span-full" },
   },
   {
     id: "status",
     header: "Status",
     cell: ({ row }) => <StatusPicker entry={row.original} />,
-    meta: { className: "w-[14%]" },
+    // Room for "Recurrence" beside its dot.
+    meta: { className: "w-38" },
   },
   {
     id: "dates",
     header: () => <DatesHeading />,
     cell: ({ row }) => <DatesPicker entry={row.original} />,
-    meta: { className: "w-[15%]" },
+    // "3 Dec → 5 Dec"; from 72rem the calendar icon too.
+    meta: { className: "w-36 @6xl:w-44" },
   },
   {
     id: "severity",
     header: "Severity",
     cell: ({ row }) => <SeveritySelect entry={row.original} />,
-    meta: { className: "w-[11%]" },
+    meta: { className: "w-30" },
   },
   {
     id: "verification",
     header: "Verification",
     cell: ({ row }) => <VerificationSelect entry={row.original} />,
-    meta: { className: "w-[13%]" },
+    meta: { className: "w-32 @6xl:w-36" },
   },
   {
     id: "actions",
@@ -1061,7 +1117,7 @@ const columns: ColumnDef<DiagnosisEntry>[] = [
     cell: ({ row }) => <RowActions entry={row.original} />,
     meta: {
       className:
-        "w-14 text-center @max-[62rem]:absolute @max-[62rem]:top-2 @max-[62rem]:right-2",
+        "w-14 text-center @max-4xl:absolute @max-4xl:top-2 @max-4xl:right-2",
     },
   },
 ];
@@ -1071,19 +1127,20 @@ const gridClassName = cn(
   "[&_tbody_td]:align-top [&_tbody_td[rowspan]]:cursor-pointer",
   "[&_tbody:not(:last-child)]:border-b",
   // Rows without a note and not in focus have no second line.
+  "[&_tbody>tr:has([data-note-empty])]:hidden!",
   // Active record: tint and outline the row together with its note.
   "[&_tbody:has([data-row-active])]:bg-primary-50 dark:[&_tbody:has([data-row-active])]:bg-primary-950/40",
   "[&_tbody:has([data-row-active])]:outline-primary [&_tbody:has([data-row-active])]:outline-2 [&_tbody:has([data-row-active])]:-outline-offset-3",
   "[&_tbody:has([data-row-active])_tr:hover]:bg-transparent",
   // Narrow containers stack each diagnosis into a block instead of scrolling.
-  "@max-[62rem]:[&_thead]:hidden @max-[62rem]:[&_table]:block",
-  "@max-[62rem]:[&_[data-slot=table-container]]:overflow-visible @max-[62rem]:[&_[data-slot=table-container]]:border-0",
-  "@max-[62rem]:[&_tbody]:relative @max-[62rem]:[&_tbody]:mb-3 @max-[62rem]:[&_tbody]:block @max-[62rem]:[&_tbody]:rounded-lg @max-[62rem]:[&_tbody]:border",
-  "@max-[62rem]:[&_tr]:border-0 @max-[62rem]:[&_tr:hover]:bg-transparent",
-  "@max-[62rem]:[&_tbody>tr:first-child]:grid @max-[62rem]:[&_tbody>tr:first-child]:grid-cols-2 @max-[62rem]:[&_tbody>tr:first-child]:gap-x-3 @max-[62rem]:[&_tbody>tr:first-child]:gap-y-3 @max-[62rem]:[&_tbody>tr:first-child]:p-3",
-  "@max-[62rem]:[&_tbody>tr:nth-child(2)]:block @max-[62rem]:[&_tbody>tr:nth-child(2)]:px-1 @max-[62rem]:[&_tbody>tr:nth-child(2)]:pb-1",
-  "@max-[62rem]:[&_td]:block @max-[62rem]:[&_td]:w-auto @max-[62rem]:[&_td]:border-0! @max-[62rem]:[&_td]:p-0",
-  "@max-[62rem]:[&_tbody>tr:first-child>td:first-child]:hidden"
+  "@max-4xl:[&_thead]:hidden @max-4xl:[&_table]:block",
+  "@max-4xl:[&_[data-slot=table-container]]:overflow-visible @max-4xl:[&_[data-slot=table-container]]:border-0",
+  "@max-4xl:[&_tbody]:relative @max-4xl:[&_tbody]:mb-3 @max-4xl:[&_tbody]:block @max-4xl:[&_tbody]:rounded-lg @max-4xl:[&_tbody]:border",
+  "@max-4xl:[&_tr]:border-0 @max-4xl:[&_tr:hover]:bg-transparent",
+  "@max-4xl:[&_tbody>tr:first-child]:grid @max-4xl:[&_tbody>tr:first-child]:grid-cols-2 @max-4xl:[&_tbody>tr:first-child]:gap-x-3 @max-4xl:[&_tbody>tr:first-child]:gap-y-3 @max-4xl:[&_tbody>tr:first-child]:p-3",
+  "@max-4xl:[&_tbody>tr:nth-child(2)]:block @max-4xl:[&_tbody>tr:nth-child(2)]:px-1 @max-4xl:[&_tbody>tr:nth-child(2)]:pb-1",
+  "@max-4xl:[&_td]:block @max-4xl:[&_td]:w-auto @max-4xl:[&_td]:border-0! @max-4xl:[&_td]:p-0",
+  "@max-4xl:[&_tbody>tr:first-child>td:first-child]:hidden"
 );
 
 function rowIdOf(target: EventTarget | null) {
@@ -1121,27 +1178,43 @@ function DiagnosisSearch({
   const { results, loading } = useDiagnosisSearch(query, searchDiagnoses);
   const search = query.trim();
   const modifier = primaryModifierLabel();
+  // Marked "Already added": a diagnosis entered in error can be added again.
   const listed = React.useMemo(
-    () => new Set(entries.map((entry) => entry.code.code)),
+    () =>
+      new Set(
+        entries
+          .filter((entry) => !isEnteredInError(entry))
+          .map((entry) => entry.code.code)
+      ),
     [entries]
   );
+  const listRef = React.useRef<HTMLDivElement>(null);
+  useHoldTallest(listRef, open);
 
-  // Starred diagnoses lead, as in Medication Request's search.
+  // One list in groups: starred, recently used, then the results. A
+  // diagnosis shows once, in the first group it belongs to. Recently used
+  // stays above the results once three letters narrow it down.
   const starredList = favourites.list;
   const groups = React.useMemo(() => {
-    const starred = starredList.filter((c) => matchesQuery(c, search));
-    const starredCodes = new Set(starred.map((c) => c.code));
+    const seen = new Set<string>();
+    const unseen = (codings: Coding[]) =>
+      codings.filter((c) => {
+        if (seen.has(c.code)) return false;
+        seen.add(c.code);
+        return true;
+      });
+    const starred = unseen(starredList.filter((c) => matchesQuery(c, search)));
+    const recents = unseen(
+      search.length >= 3
+        ? recent.filter((c) => matchesQuery(c, search))
+        : search
+          ? []
+          : recent
+    );
     return [
-      { value: "Favourites", items: starred },
-      search
-        ? {
-            value: "All diagnoses",
-            items: results.filter((c) => !starredCodes.has(c.code)),
-          }
-        : {
-            value: "Recently used",
-            items: recent.filter((c) => !starredCodes.has(c.code)),
-          },
+      { value: "Starred", items: starred },
+      { value: "Recently used", items: recents },
+      { value: "Results", items: search ? unseen(results) : [] },
     ].filter((group) => group.items.length > 0);
   }, [search, results, starredList, recent]);
 
@@ -1203,21 +1276,20 @@ function DiagnosisSearch({
         <ComboboxInput
           ref={inputRef}
           aria-label="Search diagnoses to add"
-          aria-keyshortcuts={`${modifier === "⌘" ? "Meta" : "Control"}+Shift+D Shift+Enter Alt+F`}
+          aria-keyshortcuts={`${modifier === "⌘" ? "Meta" : "Control"}+Shift+D Shift+Enter ${STAR_SHORTCUT_ARIA}`}
           placeholder={
             entries.length ? "Add another diagnosis" : "Search diagnosis to add"
           }
-          className="bg-muted-background/20 border-primary has-[[data-slot=input-group-control]:focus-visible]:border-primary has-[[data-slot=input-group-control]:focus-visible]:ring-primary/30 w-full shadow-sm"
-          inputClassName="placeholder:text-muted-foreground"
+          // As care_fe's add field: a primary border and plus on the field's
+          // background, and a primary focus ring.
+          className="bg-background hover:bg-muted-background/50 border-primary has-[[data-slot=input-group-control]:focus-visible]:border-primary has-[[data-slot=input-group-control]:focus-visible]:ring-primary/30 w-full shadow-sm transition-colors"
+          // Touch screens keep 16px: iOS Safari zooms into a smaller field on
+          // focus, and an iPhone in landscape gets this desktop layout.
+          inputClassName="placeholder:text-placeholder-foreground pointer-coarse:text-base!"
           showTrigger={false}
           onKeyDown={(event: BaseUIKeyboardEvent<HTMLInputElement>) => {
-            // ⌥F / Alt+F stars the highlighted diagnosis.
-            if (
-              event.altKey &&
-              !event.metaKey &&
-              !event.ctrlKey &&
-              event.code === "KeyF"
-            ) {
+            // Ctrl+D / ⌘D stars the highlighted diagnosis.
+            if (isStarShortcut(event)) {
               const optionId = event.currentTarget.getAttribute(
                 "aria-activedescendant"
               );
@@ -1287,12 +1359,17 @@ function DiagnosisSearch({
         className="max-h-[min(32rem,calc(100dvh-5rem))] w-(--anchor-width) max-w-xl min-w-0 overflow-y-auto shadow-lg data-closed:animate-none data-closed:duration-0 data-open:animate-none data-open:duration-0"
       >
         <ComboboxList
+          ref={listRef}
           showScrollbar
-          className="max-h-[min(26rem,calc(100dvh-12rem))] overflow-y-auto p-2"
+          className={cn(popoverList, "max-h-[min(24rem,calc(100dvh-10rem))]")}
         >
-          {(group: { value: string; items: string[] }, index: number) => (
-            <ComboboxGroup key={group.value} items={group.items}>
-              <ComboboxLabel className="px-2 py-2 text-xs font-medium">
+          {(group: { value: string; items: string[] }) => (
+            <ComboboxGroup
+              key={group.value}
+              items={group.items}
+              className={popoverListGroup}
+            >
+              <ComboboxLabel className={popoverListLabel}>
                 {group.value}
               </ComboboxLabel>
               <ComboboxCollection>
@@ -1301,6 +1378,8 @@ function DiagnosisSearch({
                   if (!coding) return null;
                   const starred = favourites.has(code);
                   const inList = listed.has(code);
+                  // The star sits at the end of its row, inside the row's
+                  // highlight. Names only: the code adds noise here.
                   return (
                     <div key={code} className="relative flex items-center">
                       <ComboboxItem
@@ -1308,39 +1387,34 @@ function DiagnosisSearch({
                         data-code={code}
                         showIndicator={false}
                         className={cn(
-                          "min-h-12 flex-1 gap-3 py-1.5 pl-3",
-                          inList ? "pr-36" : "pr-12"
+                          popoverListItem,
+                          popoverListItemWithAction,
+                          "flex-1"
                         )}
                       >
-                        <Stethoscope
-                          aria-hidden="true"
-                          className="text-muted-foreground size-4 shrink-0"
-                        />
-                        <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-                          <span className="w-full truncate text-sm font-medium">
-                            <Highlight text={coding.display} query={search} />
-                          </span>
-                          <span className="text-muted-foreground w-full truncate font-mono text-xs">
-                            <Highlight text={code} query={search} prefixOnly />
-                          </span>
+                        <span className="min-w-0 flex-1 truncate font-medium">
+                          <Highlight text={coding.display} query={search} />
                         </span>
+                        {inList && (
+                          <Badge
+                            variant="neutral"
+                            size="sm"
+                            className="shrink-0"
+                          >
+                            Already added
+                          </Badge>
+                        )}
                       </ComboboxItem>
-                      {inList && (
-                        <Badge
-                          variant="neutral"
-                          size="sm"
-                          className="pointer-events-none absolute end-10"
-                        >
-                          Already added
-                        </Badge>
-                      )}
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`${starred ? "Remove" : "Add"} ${coding.display} ${starred ? "from" : "to"} favourites`}
                         aria-pressed={starred}
-                        className="absolute end-1"
+                        className={cn(
+                          popoverListAction,
+                          "text-muted-foreground hover:text-foreground"
+                        )}
                         onPointerDown={(event) => event.preventDefault()}
                         onClick={(event) => {
                           event.preventDefault();
@@ -1360,13 +1434,10 @@ function DiagnosisSearch({
                   );
                 }}
               </ComboboxCollection>
-              {index < comboGroups.length - 1 && <ComboboxSeparator />}
             </ComboboxGroup>
           )}
         </ComboboxList>
-        {(search
-          ? !loading && results.length === 0
-          : comboGroups.length === 0) && (
+        {comboGroups.length === 0 && !(search && loading) && (
           <div
             className="text-muted-foreground px-3 py-3 text-sm"
             role="status"
@@ -1384,11 +1455,16 @@ function DiagnosisSearch({
             Searching…
           </div>
         )}
-        <div className="text-muted-foreground hidden border-t px-3 py-2 text-xs lg:block">
-          <Kbd>Enter</Kbd> adds and opens its body site · <Kbd>Shift</Kbd>{" "}
-          <Kbd>Enter</Kbd> adds and keeps searching · <Kbd>{altKeyLabel()}</Kbd>{" "}
-          <Kbd>F</Kbd> stars
-        </div>
+        <p className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t px-3 py-2 text-xs">
+          <Kbd>Enter</Kbd> adds
+          <span aria-hidden="true">·</span>
+          <KbdGroup>
+            {STAR_SHORTCUT_KEYS.map((key) => (
+              <Kbd key={key}>{key}</Kbd>
+            ))}
+          </KbdGroup>{" "}
+          stars
+        </p>
         <div className="sr-only" role="status" aria-live="polite">
           {favourites.announcement}
         </div>
@@ -1433,6 +1509,45 @@ export function DiagnosisTable({
   const searchRef = React.useRef<HTMLInputElement>(null);
   const quietFocusRef = React.useRef(false);
   const lastColRef = React.useRef("site");
+  const barRef = React.useRef<HTMLDivElement>(null);
+  const typingElsewhere = useTypingElsewhere(barRef);
+  // A row's note line shows only while it's active, so activating on
+  // pointerdown would move the rows below before the click lands. Changes
+  // made while a pointer is down wait for it to lift.
+  const pointerDownRef = React.useRef(false);
+  const pendingActiveRef = React.useRef<string | null | undefined>(undefined);
+  const activate = React.useCallback((id: string | null) => {
+    if (pointerDownRef.current) {
+      pendingActiveRef.current = id;
+      return;
+    }
+    setActiveId(id);
+  }, []);
+  React.useEffect(() => {
+    let timer = 0;
+    const handleDown = () => {
+      pointerDownRef.current = true;
+    };
+    const handleUp = () => {
+      pointerDownRef.current = false;
+      // After the click that follows this pointerup.
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const pending = pendingActiveRef.current;
+        pendingActiveRef.current = undefined;
+        if (pending !== undefined) setActiveId(pending);
+      });
+    };
+    window.addEventListener("pointerdown", handleDown, true);
+    window.addEventListener("pointerup", handleUp, true);
+    window.addEventListener("pointercancel", handleUp, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointerdown", handleDown, true);
+      window.removeEventListener("pointerup", handleUp, true);
+      window.removeEventListener("pointercancel", handleUp, true);
+    };
+  }, []);
   const issues = React.useMemo(() => findIssues(value), [value]);
   const listedCodes = React.useMemo(
     () => new Set(value.map((entry) => entry.code.code)),
@@ -1506,7 +1621,9 @@ export function DiagnosisTable({
       ) {
         return;
       }
-      setActiveId(null);
+      // Focus that has moved on cancels a focus still waiting to land.
+      if (event.type === "focusin") setFocusTarget(null);
+      activate(null);
     };
     window.addEventListener("pointerdown", handleOutside, true);
     document.addEventListener("focusin", handleOutside);
@@ -1514,7 +1631,7 @@ export function DiagnosisTable({
       window.removeEventListener("pointerdown", handleOutside, true);
       document.removeEventListener("focusin", handleOutside);
     };
-  }, []);
+  }, [activate]);
 
   // ⌘⇧D / Ctrl⇧D or "/" focuses the search; ⌘Z undoes a remove.
   React.useEffect(() => {
@@ -1573,12 +1690,19 @@ export function DiagnosisTable({
   );
   const clearPendingEnd = React.useCallback(() => setPendingEnd(null), []);
 
+  // Enter adds and keeps the cursor in the search, so several diagnoses go
+  // in one after another. The new row turns active and scrolls into view.
   const handleAdd = (coding: Coding, keepSearching: boolean) => {
     const { id } = controller.add(coding);
     if (keepSearching) return;
     setActiveId(id);
-    // Body site is the field most worth setting, so its picker opens right away.
-    setFocusTarget({ id, col: "site", open: true });
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        document
+          .getElementById(`${id}-row-head`)
+          ?.scrollIntoView({ block: "nearest" })
+      )
+    );
   };
 
   const context = React.useMemo<GridContextValue>(
@@ -1634,7 +1758,6 @@ export function DiagnosisTable({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               aria-label="Diagnosis history"
               onClick={() => setHistoryOpen(true)}
             >
@@ -1668,7 +1791,7 @@ export function DiagnosisTable({
                 if (col) lastColRef.current = col;
                 if (event.target.closest("[data-note-preview]")) return;
                 const id = rowIdOf(event.target);
-                if (id) setActiveId(id);
+                if (id) activate(id);
               }}
               // Capture: Base UI selects open on Alt+Arrow before a bubbling handler runs.
               onKeyDownCapture={(event) => {
@@ -1701,7 +1824,10 @@ export function DiagnosisTable({
                 ) {
                   event.preventDefault();
                   event.stopPropagation();
-                  controller.remove(id);
+                  // A held key would mark the next row too.
+                  if (event.repeat) return;
+                  const entry = value.find((item) => item.id === id);
+                  if (entry) runRowAction(controller, entry);
                 }
               }}
               onKeyDown={(event) => {
@@ -1716,9 +1842,14 @@ export function DiagnosisTable({
                 const cell = target.closest("td");
                 if (!cell || !event.currentTarget.contains(cell)) return;
                 const id = rowIdOf(cell);
-                if (id) setActiveId(id);
+                if (id) activate(id);
+                // The name cell has no control of its own: focus lands on
+                // the row's head rather than jumping to a field.
                 if (cell.hasAttribute("rowspan")) {
-                  if (id) setFocusTarget({ id, col: "site" });
+                  if (target.closest("button, a")) return;
+                  cell.querySelector<HTMLElement>("[data-row-head]")?.focus({
+                    preventScroll: true,
+                  });
                   return;
                 }
                 if (
@@ -1749,7 +1880,15 @@ export function DiagnosisTable({
               />
             </div>
           )}
-          <div className="bg-card/95 sticky bottom-0 z-30 -mx-6 mt-auto border-t px-6 py-3 backdrop-blur">
+          {/* Sticky so the add field stays in reach of a long list, except while
+              a touch keyboard is up for another field: then it would cover it. */}
+          <div
+            ref={barRef}
+            className={cn(
+              "bg-card/95 z-30 -mx-6 mt-auto border-t px-6 py-3 backdrop-blur",
+              !typingElsewhere && "sticky bottom-0"
+            )}
+          >
             <DiagnosisSearch
               entries={value}
               favourites={favourites}

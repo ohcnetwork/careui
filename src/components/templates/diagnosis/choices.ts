@@ -48,6 +48,7 @@ export function endDateChoice(
     title: `${END_DATE_QUESTION[status]}?`,
     description: `Onset ${formatLongDate(entry.onsetDate)}`,
     options,
+    value: current,
     initialValue:
       previous && !endDateProblem(entry.onsetDate, previous)
         ? previous
@@ -77,6 +78,7 @@ export function onsetChoice(entry: DiagnosisEntry): Choice {
     description: entry.code.display,
     options,
     initialValue: entry.onsetDate,
+    value: entry.onsetDate,
     validate: onsetDateProblem,
     detailFor: formatShortDate,
     max: toISODate(today()),
