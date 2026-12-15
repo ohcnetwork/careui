@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { ColumnDef, Row } from "@tanstack/react-table";
-import { format } from "date-fns";
+import { format, subDays } from "date-fns";
 import type { DateRange } from "react-day-picker";
 import { toast } from "sonner";
 import {
@@ -13,10 +13,12 @@ import {
   ChevronRight,
   ChevronUp,
   CircleMinus,
+  Clock,
   ClipboardList,
   Folder,
   History,
   ListFilter,
+  NotebookPen,
   Pill,
   Plus,
   Search,
@@ -69,14 +71,40 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import { Indicator } from "@/components/ui/indicator";
 import { Input } from "@/components/ui/input";
 import { InputGroupAddon, InputGroupButton } from "@/components/ui/input-group";
-import { FilterFooter } from "@/components/ui/filters";
+import { FilterChoiceMark, FilterFooter } from "@/components/ui/filters";
+import {
+  popoverList,
+  popoverListAction,
+  popoverListGroup,
+  popoverListHeader,
+  popoverListItem,
+  popoverListItemWithAction,
+  popoverListLabel,
+} from "@/components/ui/popover-list-styles";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -95,7 +123,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Toggle } from "@/components/ui/toggle";
 import { SectionTitle } from "@/components/ui/typography";
 import {
@@ -113,14 +143,24 @@ import {
   type MedicationOptionsTarget,
   type DuplicateMedicationNotice,
   type VaccinationRequest,
-  SCHEDULE_VALUES,
   SCHEDULE_DESCRIPTIONS,
+  frequencyOptions,
   PRN_SCHEDULE,
   getPrimaryShortcutModifier,
   PRN_REASONS,
   DURATIONS,
-  DURATION_UNITS,
-  DAY_RANGE_PATTERN,
+  RANGE_UNITS,
+  type RangeUnit,
+  formatBounds,
+  parseBounds,
+  parseTypedBounds,
+  durationSuggestions,
+  durationView,
+  nextRangeStart,
+  nextRangeUnit,
+  nextPeriodStart,
+  rangeDraftError,
+  stepRangeValue,
   DOSE_UNITS,
   INSTRUCTIONS,
   ROUTES,
@@ -148,17 +188,29 @@ import {
   REQUESTERS,
   uid,
   parseDosage,
+  parseDoseRange,
+  parseDoseText,
+  matchDoseUnit,
+  unitsMatching,
+  shortDoseUnit,
+  formatDoseRange,
+  TYPED_DOSE_RANGE,
   formatDosage,
   createDose,
   nextDose,
-  unitForAmount,
   createMedication,
   type FavoritePicks,
   type MedicationRequestState,
   type StarredMedicines,
   useMedicationRequestState,
 } from "./medication-request/model";
+import { DatePresetCommand } from "./diagnosis/date-pickers";
 import { MedicationRequestMobile } from "./medication-request/mobile";
+import {
+  isStarShortcut,
+  STAR_SHORTCUT_ARIA,
+  STAR_SHORTCUT_KEYS,
+} from "./star-shortcut";
 
 // ─── Grid actions ─────────────────────────────────────────────────────────────
 
@@ -174,14 +226,20 @@ interface MedicationGridActions {
   addDose: (medId: string) => void;
   removeDose: (medId: string, doseId: string) => void;
   removeMedication: (medId: string) => void;
+  /** Asks before removing the medicine. */
+  confirmRemoveMedication: (medId: string) => void;
   updateNote: (medId: string, note: string) => void;
   activeId: string | null;
+  /** A row just left by a click, keeping its empty note until the click ends. */
+  heldNoteId: string | null;
   duplicateNotice: DuplicateMedicationNotice | null;
   setActiveId: (medId: string | null) => void;
   instructionPicks: FavoritePicks;
   prnReasonPicks: FavoritePicks;
   durationFocusDoseId: string | null;
   focusDuration: (doseId: string | null) => void;
+  /** The dose line the options sheet shows, or null when it's closed. */
+  optionsDoseId: string | null;
 }
 
 const MedicationGridContext = React.createContext<MedicationGridActions | null>(
@@ -207,8 +265,12 @@ function MedicineCell({ row }: DoseCellProps) {
     duplicateNotice?.medicationId === row.original.id ? duplicateNotice : null;
 
   return (
-    <div className="flex min-w-0 flex-col">
-      <p className="font-semibold">
+    <div className="flex min-w-0 flex-col items-start gap-0.5">
+      <p className="font-semibold wrap-anywhere">
+        {/* Where the Sl. column folds away, the number leads the name. */}
+        <span className="text-muted-foreground hidden font-normal @max-6xl:inline">
+          {row.index + 1}.{" "}
+        </span>
         {catalogItem?.title ?? row.original.medicine}
       </p>
       {catalogItem?.detail && (
@@ -216,22 +278,10 @@ function MedicineCell({ row }: DoseCellProps) {
           {catalogItem.detail}
         </span>
       )}
-      <span
-        role="status"
-        aria-live="polite"
-        className="pointer-events-none absolute top-1.5 left-1.5 z-10 flex justify-center empty:hidden"
-      >
-        {notice && (
-          <Badge
-            variant="amber"
-            solid
-            size="lg"
-            className={cn(
-              "transition-opacity duration-150 ease-out motion-reduce:transition-none",
-              !notice.visible && "opacity-0"
-            )}
-          >
-            Product already exists
+      <span role="status" aria-live="polite" className="empty:hidden">
+        {notice?.visible && (
+          <Badge variant="warning" size="sm">
+            Already in the list
           </Badge>
         )}
       </span>
@@ -239,18 +289,40 @@ function MedicineCell({ row }: DoseCellProps) {
   );
 }
 
+// The dose line the options sheet shows, of several: a tinted, dashed box,
+// dashed to tell it from the medicine's solid outline. The row can't draw it,
+// as the medicine cell spans every line, so each cell's line draws its part
+// behind its content, out to the cell's edges: the tint, its top and bottom,
+// the first cell its start and the last its end. Stacked, each line is boxed.
+const shownDoseLineClassName =
+  "relative isolate before:pointer-events-none before:absolute before:inset-y-1 before:-z-10 before:border-y before:border-dashed before:border-primary before:bg-primary-100 dark:before:bg-primary-900 @max-2xl:before:start-0 @max-2xl:before:end-0 @max-2xl:before:rounded-md @max-2xl:before:border-x";
+// Cells are p-2: the box reaches the cell's edges, and its ends stay inside
+// the medicine's outline.
+const shownDoseEdgeClassName = {
+  start: "before:-start-1 before:-end-2 before:border-s",
+  middle: "before:-start-2 before:-end-2",
+  end: "before:-start-2 before:-end-1 before:border-e",
+} as const;
+
 function DoseStack({
   row,
   children,
   markActive = false,
+  edge,
+  label,
 }: DoseCellProps & {
   children: (dose: DoseLine, index: number) => React.ReactNode;
   markActive?: boolean;
+  /** Which end of the shown dose line's box this column draws. */
+  edge?: "start" | "end";
+  /** The column's name, shown above its field where the rows stack. */
+  label?: string;
 }) {
-  const { activeId, doseRowHeights } = useMedicationGrid();
+  const { activeId, doseRowHeights, optionsDoseId } = useMedicationGrid();
+  const multiple = row.original.doses.length > 1;
   return (
     <div
-      className="divide-border flex flex-col divide-y divide-dashed"
+      className="divide-border flex flex-col divide-y divide-dashed @max-4xl:divide-y-0"
       data-row-active={
         markActive && activeId === row.original.id ? true : undefined
       }
@@ -260,13 +332,32 @@ function DoseStack({
         <div
           key={dose.id}
           data-dose-row-id={dose.id}
-          className="flex min-h-14 items-center gap-1 py-2"
+          data-options-shown={
+            multiple && optionsDoseId === dose.id ? true : undefined
+          }
+          className={cn(
+            "flex min-h-14 items-center gap-1 py-2 @max-4xl:min-h-0 @max-4xl:flex-wrap @max-4xl:py-1",
+            multiple &&
+              optionsDoseId === dose.id && [
+                shownDoseLineClassName,
+                shownDoseEdgeClassName[edge ?? "middle"],
+              ]
+          )}
           style={
             doseRowHeights[dose.id]
               ? { minHeight: doseRowHeights[dose.id] }
               : undefined
           }
         >
+          {label && (
+            // Stacked, each field names itself, and each dose its number.
+            <span
+              aria-hidden="true"
+              className="text-muted-foreground hidden w-full text-xs font-medium @max-4xl:block"
+            >
+              {multiple ? `${label} · Dose ${index + 1}` : label}
+            </span>
+          )}
           {children(dose, index)}
         </div>
       ))}
@@ -279,9 +370,53 @@ function doseLabel(row: Row<MedicationRequest>, index: number) {
   return `${row.original.medicine}${suffix}`;
 }
 
+/**
+ * A field trigger as CareUI's SelectTrigger draws it, for the comboboxes
+ * whose trigger is a button (frequency, instructions, reason). One place, so
+ * they match the Selects beside them.
+ */
+const fieldTriggerClassName =
+  "border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-background dark:bg-input/30 dark:hover:bg-input/50 flex h-12 w-full min-w-0 items-center justify-between gap-1.5 rounded-md border py-2 pr-2.5 pl-3 text-left text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-3 md:h-10 md:pr-2 md:pl-2.5";
+
+/** A picker's key hints: Enter picks, and Ctrl+D (⌘D) stars where it can. */
+function PickerKeyHints({
+  enter = "selects",
+  star = true,
+}: {
+  enter?: string;
+  star?: boolean;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className="text-muted-foreground flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-t px-3 py-2 text-xs"
+    >
+      <Kbd>Enter</Kbd>
+      <span>{enter}</span>
+      {star && (
+        <>
+          <span>·</span>
+          <KbdGroup>
+            {STAR_SHORTCUT_KEYS.map((key) => (
+              <Kbd key={key}>{key}</Kbd>
+            ))}
+          </KbdGroup>
+          <span>stars</span>
+        </>
+      )}
+    </div>
+  );
+}
+
 const medicationDropdownListClassName =
   "max-h-(--available-height) [scrollbar-gutter:stable] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground/40 [&::-webkit-scrollbar-track]:bg-transparent";
 
+/**
+ * The dose: an amount, then its unit. The list offers the amount in every
+ * unit, the field's own first, so Enter keeps it; a unit typed after the
+ * amount ("5 ml", "500mg") narrows it. "10-12" makes a range, with its own
+ * minimum and maximum under a Single dose / Dose range switch.
+ */
 function DosageInput({
   dose,
   label,
@@ -292,56 +427,160 @@ function DosageInput({
   onChange: (dosage: string) => void;
 }) {
   const fieldRef = React.useRef<HTMLDivElement>(null);
+  const minRef = React.useRef<HTMLInputElement>(null);
+  const maxRef = React.useRef<HTMLInputElement>(null);
+  const idPrefix = React.useId();
   const { amount, unit } = parseDosage(dose.dosage);
+  const range = parseDoseRange(dose.dosage);
+  const [open, setOpen] = React.useState(false);
+  const [focused, setFocused] = React.useState(false);
+  const [draft, setDraft] = React.useState(amount);
+  const [unitText, setUnitText] = React.useState("");
   const isFraction = /^\d+\/[1-9]\d*$/.test(amount);
-  const hasAmount = amount.length > 0;
-  const options = hasAmount
-    ? DOSE_UNITS.map((option) => formatDosage(amount, option))
-    : DOSE_UNITS;
-  const selectedDosage = unit ? formatDosage(amount, unit) : null;
+  const shown = focused ? draft : amount;
+  const units = unitText
+    ? unitsMatching(unitText)
+    : [...(unit ? [unit] : []), ...DOSE_UNITS.filter((u) => u !== unit)];
+  const reversed =
+    !!range?.min &&
+    !!range.max &&
+    Number(range.max) < Number(range.min) &&
+    !range.max.includes("/");
+
+  const mainInput = () => fieldRef.current?.querySelector("input");
+  const focusMain = (select = false) =>
+    requestAnimationFrame(() => {
+      const input = mainInput();
+      input?.focus();
+      if (select) input?.select();
+    });
+
+  const toRange = (min: string, max: string, focusMax = true) => {
+    onChange(formatDoseRange(min, max, unit));
+    setDraft(`${min}–${max}`);
+    setUnitText("");
+    setOpen(true);
+    if (focusMax) {
+      requestAnimationFrame(() => {
+        const input = maxRef.current;
+        input?.focus();
+        input?.setSelectionRange(input.value.length, input.value.length);
+      });
+    }
+  };
+  const toSingle = () => {
+    // Back to one amount: the minimum as last typed.
+    const min = range?.min ?? amount;
+    onChange(formatDosage(min, unit));
+    setDraft(min);
+    focusMain(true);
+  };
+
+  const pickUnit = (next: string) => {
+    onChange(formatDosage(amount, next));
+    setUnitText("");
+    setDraft(amount);
+    // A complete range is done; otherwise its missing end is next.
+    if (range && (!range.min || !range.max)) {
+      requestAnimationFrame(() =>
+        (range.min ? maxRef : minRef).current?.focus()
+      );
+      return;
+    }
+    setOpen(false);
+    focusMain();
+  };
+
+  /** Min and max hand their arrows and Enter to the unit list. */
+  const forwardToList = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return false;
+    event.preventDefault();
+    mainInput()?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: event.key,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    return true;
+  };
 
   return (
     <Combobox
-      items={options}
-      value={selectedDosage}
-      inputValue={amount}
-      onInputValueChange={(nextAmount) => {
-        const numericAmount = nextAmount.replace(/[^0-9./]/g, "");
-        onChange(formatDosage(numericAmount, unit));
+      items={units}
+      filter={null}
+      autoHighlight
+      openOnInputClick
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setUnitText("");
       }}
-      onValueChange={(value) => {
-        if (value === null) return;
-        onChange(value);
-        requestAnimationFrame(() =>
-          fieldRef.current?.querySelector("input")?.focus()
+      value={unit || null}
+      inputValue={range ? (focused ? draft : amount) : shown}
+      onInputValueChange={(next, details) => {
+        if (details.reason !== "input-change") return;
+        const typedRange = next.trim().match(TYPED_DOSE_RANGE);
+        if (typedRange) {
+          toRange(typedRange[1], typedRange[2]);
+          return;
+        }
+        const parsed = parseDoseText(next);
+        if (!parsed) return;
+        setDraft(next);
+        setUnitText(parsed.unitText);
+        setOpen(true);
+        onChange(
+          formatDosage(parsed.amount, matchDoseUnit(parsed.unitText) ?? unit)
         );
       }}
+      onValueChange={(next: string | null) => {
+        if (next) pickUnit(next);
+      }}
     >
-      <div ref={fieldRef} className="relative w-full min-w-0">
+      <div ref={fieldRef} className="relative min-w-0 flex-1">
         <ComboboxInput
           id={`${dose.id}-dosage`}
           type="text"
           inputMode="text"
-          pattern="(?:\d+(?:\.\d+)?|\.\d+)(?:/[1-9]\d*)?"
+          autoComplete="off"
           aria-label={label}
-          placeholder={unit ? undefined : "Enter a number..."}
+          placeholder={unit ? undefined : "e.g. 1"}
           className="bg-background w-full min-w-0"
           inputClassName={cn(
             "tabular-nums",
             isFraction && "diagonal-fractions",
-            unit && "pr-36"
+            unit && "pr-20"
           )}
           showTrigger={false}
+          onFocus={(event) => {
+            setFocused(true);
+            setDraft(range ? `${range.min}–${range.max}` : amount);
+            // A range is replaced whole.
+            if (range) event.currentTarget.select();
+          }}
+          onBlur={() => {
+            setFocused(false);
+            setUnitText("");
+          }}
+          onKeyDown={(event) => {
+            // Enter never submits a form; with the list closed it settles
+            // "5 ml" to "5".
+            if (event.key === "Enter" && !open) {
+              event.preventDefault();
+              setDraft(amount);
+              setUnitText("");
+            }
+          }}
         >
           {unit && (
             <ComboboxTrigger
+              tabIndex={-1}
               className="text-muted-foreground absolute top-1/2 right-2 z-10 -translate-y-1/2 border-0 bg-transparent px-1 text-sm font-normal whitespace-nowrap shadow-none hover:bg-transparent"
-              aria-label={`Change dose unit from ${unit}`}
+              aria-label={`Unit: ${shortDoseUnit(amount, unit)}`}
               showChevron={false}
             >
-              {unit === "international unit"
-                ? "IU"
-                : unitForAmount(amount, unit)}
+              {shortDoseUnit(amount, unit)}
             </ComboboxTrigger>
           )}
         </ComboboxInput>
@@ -349,20 +588,136 @@ function DosageInput({
       <ComboboxContent
         side="bottom"
         anchor={fieldRef}
-        className="w-max min-w-0 tabular-nums"
+        className="flex w-(--anchor-width) min-w-72 flex-col tabular-nums data-[chips=true]:min-w-72"
       >
+        <Tabs
+          value={range ? "range" : "single"}
+          onValueChange={(mode) => {
+            if (mode === "range" && !range) toRange(amount, "");
+            if (mode === "single" && range) toSingle();
+          }}
+          className="border-b p-1.5"
+        >
+          <TabsList className="w-full">
+            <TabsTrigger
+              value="single"
+              tabIndex={-1}
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              Single dose
+            </TabsTrigger>
+            <TabsTrigger
+              value="range"
+              tabIndex={-1}
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              Dose range
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {range && (
+          <div className="flex flex-col gap-2 border-b p-2">
+            <div className="grid grid-cols-2 gap-2">
+              <Field className="gap-1">
+                <FieldLabel htmlFor={`${idPrefix}-min`} className="text-xs">
+                  Minimum dose
+                </FieldLabel>
+                <Input
+                  ref={minRef}
+                  id={`${idPrefix}-min`}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={range.min}
+                  placeholder="e.g. 1"
+                  onChange={(event) =>
+                    onChange(
+                      formatDoseRange(
+                        event.target.value.replace(/[^0-9./]/g, ""),
+                        range.max,
+                        unit
+                      )
+                    )
+                  }
+                  onKeyDown={(event) => {
+                    if (forwardToList(event)) return;
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      maxRef.current?.focus();
+                    } else if (event.key === "Escape") {
+                      event.preventDefault();
+                      setOpen(false);
+                      focusMain();
+                    }
+                  }}
+                />
+              </Field>
+              <Field className="gap-1" data-invalid={reversed || undefined}>
+                <FieldLabel htmlFor={`${idPrefix}-max`} className="text-xs">
+                  Maximum dose
+                </FieldLabel>
+                <Input
+                  ref={maxRef}
+                  id={`${idPrefix}-max`}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={range.max}
+                  placeholder="e.g. 2"
+                  aria-invalid={reversed || undefined}
+                  aria-describedby={
+                    reversed ? `${idPrefix}-range-error` : undefined
+                  }
+                  onChange={(event) =>
+                    onChange(
+                      formatDoseRange(
+                        range.min,
+                        event.target.value.replace(/[^0-9./]/g, ""),
+                        unit
+                      )
+                    )
+                  }
+                  onKeyDown={(event) => {
+                    if (forwardToList(event)) return;
+                    // Backspace in an empty maximum goes back to one amount.
+                    if (event.key === "Backspace" && !range.max) {
+                      event.preventDefault();
+                      toSingle();
+                    } else if (event.key === "Enter") {
+                      event.preventDefault();
+                      if (range.min && range.max && !reversed) {
+                        setOpen(false);
+                        focusMain();
+                      }
+                    } else if (event.key === "Escape") {
+                      event.preventDefault();
+                      setOpen(false);
+                      focusMain();
+                    }
+                  }}
+                />
+              </Field>
+            </div>
+            {reversed && (
+              <FieldError id={`${idPrefix}-range-error`} role="alert">
+                The maximum dose can&rsquo;t be smaller than the minimum.
+              </FieldError>
+            )}
+          </div>
+        )}
         <ComboboxEmpty>No dose units found.</ComboboxEmpty>
-        <ComboboxList showScrollbar className={medicationDropdownListClassName}>
+        <ComboboxList
+          className={cn(popoverList, medicationDropdownListClassName)}
+        >
           {(option: string) => (
             <ComboboxItem
               key={option}
               value={option}
               className={cn(
-                "min-h-10 whitespace-nowrap",
+                popoverListItem,
+                "whitespace-nowrap",
                 isFraction && "diagonal-fractions"
               )}
             >
-              {option}
+              {amount ? formatDosage(amount, option) : option}
             </ComboboxItem>
           )}
         </ComboboxList>
@@ -374,7 +729,7 @@ function DosageInput({
 function DosageCell({ row }: DoseCellProps) {
   const { updateDose, addDose } = useMedicationGrid();
   return (
-    <DoseStack row={row} markActive>
+    <DoseStack row={row} markActive edge="start" label="Dose">
       {(dose, index) => (
         <>
           <DosageInput
@@ -390,7 +745,7 @@ function DosageCell({ row }: DoseCellProps) {
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label={`Add another dose to ${row.original.medicine}`}
+                aria-label={`Add dose (taper or titrate) to ${row.original.medicine}`}
                 onPointerDown={(event) => {
                   if (event.button === 0) event.preventDefault();
                 }}
@@ -399,7 +754,7 @@ function DosageCell({ row }: DoseCellProps) {
                 <Plus />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Add another dose</TooltipContent>
+            <TooltipContent>Add dose (taper or titrate)</TooltipContent>
           </Tooltip>
         </>
       )}
@@ -407,18 +762,14 @@ function DosageCell({ row }: DoseCellProps) {
   );
 }
 
-/** Typed numbers suggest every unit; otherwise the common presets are offered. */
+/**
+ * What the duration list offers for typed text: the ranges or fixed dates it
+ * names first ("4-6" → Day 4–6 …, "12/12 - 20/12" → 12–20 Dec), then plain
+ * durations, days first ("14" → 14 days … 2 weeks).
+ */
 function durationOptions(input: string) {
-  const match = input.trim().match(/^(\d+(?:\.\d+)?)\s*([a-z]*)$/i);
-  if (!match) {
-    const query = input.trim().toLowerCase();
-    return DURATIONS.filter((option) => option.includes(query));
-  }
-  const [, amount, unit] = match;
-  const suffix = Number(amount) === 1 ? "" : "s";
-  return DURATION_UNITS.filter((option) =>
-    option.startsWith(unit.toLowerCase().replace(/s$/, ""))
-  ).map((option) => `${amount} ${option}${suffix}`);
+  const bounds = parseTypedBounds(input).map((entry) => formatBounds(entry));
+  return [...new Set([...bounds, ...durationSuggestions(input)])];
 }
 
 type DurationPanel = "list" | "range" | "dates";
@@ -427,6 +778,12 @@ const DURATION_PANEL_OPTIONS = [
   { panel: "range", label: "Set a range of days", icon: ArrowLeftRight },
   { panel: "dates", label: "Set fixed start & end dates", icon: CalendarDays },
 ] as const;
+
+const BOUNDS_ICONS = {
+  duration: Clock,
+  range: ArrowLeftRight,
+  period: CalendarDays,
+} as const;
 
 function DurationInput({
   value,
@@ -437,7 +794,7 @@ function DurationInput({
   onAutoOpened,
 }: {
   value: string | null;
-  /** The prior dose's duration; a day range there makes this dose continue it. */
+  /** The prior dose's duration; a range or dates there make this dose continue it. */
   previousDuration?: string | null;
   label: string;
   onChange: (duration: string | null) => void;
@@ -447,17 +804,21 @@ function DurationInput({
   const fieldRef = React.useRef<HTMLDivElement>(null);
   const idPrefix = React.useId();
   const [open, setOpen] = React.useState(false);
-  const [typed, setTyped] = React.useState(false);
+  const [query, setQuery] = React.useState<string | null>(null);
   const [panel, setPanel] = React.useState<DurationPanel>("list");
   const [rangeStart, setRangeStart] = React.useState("");
   const [rangeEnd, setRangeEnd] = React.useState("");
+  const [rangeUnit, setRangeUnit] = React.useState<RangeUnit>("day");
   const [dates, setDates] = React.useState<DateRange | undefined>();
-  const options = typed ? durationOptions(value ?? "") : DURATIONS;
+  const typed = query !== null && query.trim() !== "";
+  const options = typed ? durationOptions(query) : DURATIONS;
+  const bounds = parseBounds(value);
+  const BoundsIcon = bounds ? BOUNDS_ICONS[bounds.type] : null;
 
   const commit = (duration: string) => {
     onChange(duration);
     setOpen(false);
-    setTyped(false);
+    setQuery(null);
     requestAnimationFrame(() =>
       fieldRef.current?.querySelector("input")?.focus()
     );
@@ -465,23 +826,30 @@ function DurationInput({
 
   const openPanel = (next: DurationPanel) => {
     if (next === "range") {
-      const [, start = "", end = ""] = value?.match(DAY_RANGE_PATTERN) ?? [];
-      const previousEnd = previousDuration?.match(DAY_RANGE_PATTERN)?.[2];
-      setRangeStart(
-        start || (previousEnd ? String(Number(previousEnd) + 1) : "")
+      const own = bounds?.type === "range" ? bounds : undefined;
+      setRangeStart(own ? String(own.low) : nextRangeStart(previousDuration));
+      setRangeEnd(own ? String(own.high) : "");
+      setRangeUnit(own ? own.unit : nextRangeUnit(previousDuration));
+    }
+    if (next === "dates") {
+      // Dates continue from the day after the dose before's.
+      const start = nextPeriodStart(previousDuration);
+      setDates(
+        bounds?.type === "period"
+          ? { from: bounds.start, to: bounds.end }
+          : start
+            ? { from: start, to: undefined }
+            : undefined
       );
-      setRangeEnd(end);
     }
     setPanel(next);
   };
 
   const openPopup = () => {
     setOpen(true);
-    setTyped(false);
-    const continuesRange =
-      DAY_RANGE_PATTERN.test(value ?? "") ||
-      (!value && DAY_RANGE_PATTERN.test(previousDuration ?? ""));
-    openPanel(continuesRange ? "range" : "list");
+    setQuery(null);
+    const view = durationView(value, previousDuration);
+    openPanel(view);
   };
 
   const autoOpenPopup = React.useEffectEvent(() => {
@@ -502,13 +870,62 @@ function DurationInput({
     }
   }, [open, panel]);
 
+  const rangeError = rangeDraftError(rangeStart, rangeEnd, rangeUnit);
   const start = Number(rangeStart);
   const end = Number(rangeEnd);
   const rangeValid =
-    Number.isInteger(start) &&
-    Number.isInteger(end) &&
-    start >= 1 &&
-    end >= start;
+    rangeStart !== "" && rangeEnd !== "" && !rangeError && start >= 1;
+  const rangeLabel = rangeValid
+    ? formatBounds({ type: "range", low: start, high: end, unit: rangeUnit })
+    : null;
+  const datesLabel =
+    dates?.from && dates.to
+      ? formatBounds({ type: "period", start: dates.from, end: dates.to })
+      : null;
+  const previousBounds = parseBounds(previousDuration);
+
+  const rangeInput = (which: "from" | "to") => {
+    const isFrom = which === "from";
+    const current = isFrom ? rangeStart : rangeEnd;
+    const set = isFrom ? setRangeStart : setRangeEnd;
+    const invalid = rangeError?.field === (isFrom ? "low" : "high");
+    return (
+      <Field className="gap-1" data-invalid={invalid || undefined}>
+        <FieldLabel htmlFor={`${idPrefix}-${which}`} className="text-xs">
+          {isFrom ? "From" : "To"} {rangeUnit}
+        </FieldLabel>
+        <Input
+          id={`${idPrefix}-${which}`}
+          inputMode="numeric"
+          autoComplete="off"
+          autoFocus={isFrom ? !rangeStart : !!rangeStart}
+          value={current}
+          placeholder={isFrom ? "e.g. 1" : "e.g. 3"}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? `${idPrefix}-range-error` : undefined}
+          onChange={(event) => set(event.target.value.replace(/\D/g, ""))}
+          onKeyDown={(event) => {
+            // ↑/↓ step the number; an empty To starts at From.
+            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              event.preventDefault();
+              set(
+                stepRangeValue(
+                  current,
+                  event.key === "ArrowUp" ? 1 : -1,
+                  isFrom ? "" : rangeStart
+                )
+              );
+            }
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.stopPropagation();
+              if (rangeLabel) commit(rangeLabel);
+            }
+          }}
+        />
+      </Field>
+    );
+  };
 
   return (
     <Combobox
@@ -528,15 +945,15 @@ function DurationInput({
           return;
         }
         setOpen(false);
-        setTyped(false);
+        setQuery(null);
       }}
       value={value && options.includes(value) ? value : null}
-      inputValue={value ?? ""}
+      // The field reads its own text back, so "Day 1–3" edits to "Day 1–5".
+      inputValue={query ?? value ?? ""}
       onInputValueChange={(next, details) => {
         if (details.reason !== "input-change") return;
-        setTyped(true);
+        setQuery(next);
         setPanel("list");
-        onChange(next || null);
       }}
       onValueChange={(next, details) => {
         const action = DURATION_PANEL_OPTIONS.find(
@@ -553,9 +970,11 @@ function DurationInput({
       <div ref={fieldRef} className="w-full min-w-0">
         <ComboboxInput
           aria-label={label}
+          autoComplete="off"
           placeholder="e.g. 5 days"
           className="bg-background w-full min-w-0"
           showTrigger={false}
+          onFocus={(event) => event.currentTarget.select()}
           onClick={() => {
             if (!open) openPopup();
           }}
@@ -565,47 +984,90 @@ function DurationInput({
               event.preventDefault();
               openPopup();
             }
+            // Enter never submits the form.
+            if (event.key === "Enter") event.preventDefault();
           }}
-        />
+        >
+          {BoundsIcon && query === null && (
+            <InputGroupAddon align="inline-start">
+              <BoundsIcon aria-hidden="true" />
+            </InputGroupAddon>
+          )}
+        </ComboboxInput>
       </div>
       <ComboboxContent
         anchor={fieldRef}
-        className="max-h-none w-auto min-w-64 tabular-nums"
+        className={cn(
+          "max-h-none tabular-nums data-[chips=true]:min-w-72",
+          panel === "dates" ? "w-80 data-[chips=true]:min-w-80" : "w-72"
+        )}
       >
         {panel === "list" && (
           <>
-            <ComboboxEmpty>Type a number, e.g. 5</ComboboxEmpty>
+            <ComboboxEmpty>
+              Type 5 days, a range like 1-3, or dates like 12/12 - 20/12
+            </ComboboxEmpty>
             <ComboboxList
-              showScrollbar
-              className={medicationDropdownListClassName}
+              className={cn(
+                popoverList,
+                medicationDropdownListClassName,
+                "sm:max-h-80"
+              )}
             >
               {(option: string) => {
                 const action = DURATION_PANEL_OPTIONS.find(
                   (entry) => entry.label === option
                 );
                 if (!action) {
+                  const typedBounds = typed
+                    ? parseBounds(option)?.type
+                    : undefined;
+                  const Icon =
+                    typedBounds && typedBounds !== "duration"
+                      ? BOUNDS_ICONS[typedBounds]
+                      : null;
                   return (
                     <ComboboxItem
                       key={option}
                       value={option}
-                      className="min-h-10"
+                      className={popoverListItem}
                     >
+                      {Icon && (
+                        <Icon
+                          aria-hidden="true"
+                          className="text-muted-foreground"
+                        />
+                      )}
                       {option}
                     </ComboboxItem>
                   );
                 }
                 const Icon = action.icon;
+                const current =
+                  (action.panel === "range" && bounds?.type === "range") ||
+                  (action.panel === "dates" && bounds?.type === "period")
+                    ? value
+                    : null;
                 return (
                   <ComboboxItem
+                    showIndicator={false}
                     key={option}
                     value={option}
                     className={cn(
-                      "min-h-10 gap-2 pr-2 [&>span:last-child]:hidden",
+                      popoverListItem,
+                      "pe-2",
                       action.panel === "range" && "mt-1 border-t"
                     )}
                   >
                     <Icon aria-hidden="true" />
-                    <span className="flex-1">{option}</span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span>{option}</span>
+                      {current && (
+                        <span className="text-muted-foreground text-xs">
+                          {current}
+                        </span>
+                      )}
+                    </span>
                     <ChevronRight
                       aria-hidden="true"
                       className="text-muted-foreground"
@@ -617,89 +1079,95 @@ function DurationInput({
           </>
         )}
         {panel !== "list" && (
-          <div className="flex flex-col gap-3 p-2">
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Back to durations"
-                onClick={() => setPanel("list")}
-              >
-                <ChevronLeft />
-              </Button>
-              <span className="text-sm font-medium">
-                {panel === "range"
-                  ? "Set a range of days"
-                  : "Set fixed start & end dates"}
-              </span>
-            </div>
+          <form
+            className="flex flex-col gap-3 p-2"
+            onSubmit={(event) => {
+              // Not the page's form.
+              event.preventDefault();
+              event.stopPropagation();
+              if (panel === "range" && rangeLabel) commit(rangeLabel);
+              if (panel === "dates" && datesLabel) commit(datesLabel);
+            }}
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full justify-start"
+              onClick={() => setPanel("list")}
+            >
+              <ChevronLeft data-icon="inline-start" />
+              {panel === "range" ? "Range of days" : "Fixed start & end dates"}
+            </Button>
             {panel === "range" ? (
-              <div className="grid grid-cols-2 gap-2">
-                <Field>
-                  <FieldLabel htmlFor={`${idPrefix}-from`}>From day</FieldLabel>
-                  <Input
-                    id={`${idPrefix}-from`}
-                    type="number"
-                    min="1"
-                    inputMode="numeric"
-                    autoFocus={!rangeStart}
-                    value={rangeStart}
-                    placeholder="e.g. 1"
-                    onChange={(event) => setRangeStart(event.target.value)}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={`${idPrefix}-to`}>To day</FieldLabel>
-                  <Input
-                    id={`${idPrefix}-to`}
-                    type="number"
-                    min={rangeStart || "1"}
-                    inputMode="numeric"
-                    autoFocus={!!rangeStart}
-                    value={rangeEnd}
-                    placeholder="e.g. 3"
-                    onChange={(event) => setRangeEnd(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && rangeValid) {
-                        event.preventDefault();
-                        commit(`Day ${start}–${end}`);
-                      }
-                    }}
-                  />
-                </Field>
+              <div className="flex flex-col gap-2">
+                <div className="grid grid-cols-3 gap-2">
+                  {rangeInput("from")}
+                  {rangeInput("to")}
+                  <Field className="gap-1">
+                    <FieldLabel
+                      htmlFor={`${idPrefix}-unit`}
+                      className="text-xs"
+                    >
+                      Unit
+                    </FieldLabel>
+                    <Select
+                      value={rangeUnit}
+                      onValueChange={(next) => next && setRangeUnit(next)}
+                    >
+                      <SelectTrigger
+                        id={`${idPrefix}-unit`}
+                        className="w-full min-w-0"
+                      >
+                        <SelectValue>
+                          {(unit: RangeUnit) => `${unit}s`}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          {RANGE_UNITS.map((unit) => (
+                            <SelectItem key={unit} value={unit}>
+                              {unit}s
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+                {rangeError && (
+                  <FieldError id={`${idPrefix}-range-error`} role="alert">
+                    {rangeError.message}
+                  </FieldError>
+                )}
+                {previousBounds && (
+                  <p className="text-muted-foreground text-xs">
+                    The dose before runs {previousDuration}.
+                  </p>
+                )}
               </div>
             ) : (
               <Calendar
                 autoFocus
                 mode="range"
                 selected={dates}
+                defaultMonth={dates?.from}
                 onSelect={setDates}
                 className="bg-transparent p-0"
               />
             )}
             <Button
-              type="button"
-              disabled={
-                panel === "range" ? !rangeValid : !dates?.from || !dates?.to
-              }
-              onClick={() => {
-                if (panel === "range") {
-                  commit(`Day ${start}–${end}`);
-                } else if (dates?.from && dates.to) {
-                  commit(
-                    `${format(dates.from, "d MMM")} – ${format(dates.to, "d MMM")}`
-                  );
-                }
-              }}
+              type="submit"
+              disabled={panel === "range" ? !rangeLabel : !datesLabel}
             >
-              {panel === "range" && rangeValid
-                ? `Set Day ${start}–${end}`
-                : panel === "dates" && dates?.from && dates.to
-                  ? `Set ${format(dates.from, "d MMM")} – ${format(dates.to, "d MMM")}`
-                  : "Set duration"}
+              {panel === "range"
+                ? rangeLabel
+                  ? `Set ${rangeLabel}`
+                  : "Set range"
+                : datesLabel
+                  ? `Set ${datesLabel}`
+                  : "Set dates"}
             </Button>
-          </div>
+          </form>
         )}
       </ComboboxContent>
     </Combobox>
@@ -710,7 +1178,7 @@ function DurationCell({ row }: DoseCellProps) {
   const { updateDose, durationFocusDoseId, focusDuration } =
     useMedicationGrid();
   return (
-    <DoseStack row={row}>
+    <DoseStack row={row} label="Duration">
       {(dose, index) => (
         <DurationInput
           value={dose.duration}
@@ -727,6 +1195,18 @@ function DurationCell({ row }: DoseCellProps) {
   );
 }
 
+/** "1-0-1 (Twice a day)": a frequency as its list row reads. */
+function frequencyLabel(value: string) {
+  const meaning = SCHEDULE_DESCRIPTIONS.get(value);
+  return meaning ? `${value} (${meaning})` : value;
+}
+
+/**
+ * How often: morning-noon-night patterns (any, typed or generated), SOS,
+ * STAT and the timing codes. A letter or digit typed on the closed field
+ * opens the list and searches for it; the first match is highlighted, so
+ * "sos" and Enter picks SOS. A pick moves on to the duration.
+ */
 function ScheduleCombobox({
   value,
   label,
@@ -736,17 +1216,13 @@ function ScheduleCombobox({
   label: string;
   onChange: (schedule: string | null) => void;
 }) {
+  const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   // A pick hands focus to the duration field, so closing must not pull it back.
   const pickedRef = React.useRef(false);
-  const search = query.trim().toLowerCase();
-  const items = search
-    ? SCHEDULE_VALUES.filter((item) =>
-        `${item} ${SCHEDULE_DESCRIPTIONS.get(item) ?? ""}`
-          .toLowerCase()
-          .includes(search)
-      )
-    : SCHEDULE_VALUES;
+  // Keys typed on the closed field, until the search takes focus.
+  const typingRef = React.useRef(false);
+  const items = frequencyOptions(query, value);
   return (
     <Combobox
       items={items}
@@ -754,23 +1230,50 @@ function ScheduleCombobox({
       autoHighlight
       loopFocus={false}
       value={value}
+      open={open}
       onValueChange={(next) => {
         pickedRef.current = next !== null;
         onChange(next);
       }}
       inputValue={query}
-      onInputValueChange={setQuery}
-      onOpenChange={(open, details) => {
-        if (open) pickedRef.current = false;
+      onInputValueChange={(next, details) => {
+        if (details.reason === "input-change") setQuery(next);
+      }}
+      onOpenChange={(next, details) => {
+        setOpen(next);
+        if (next) pickedRef.current = false;
         else {
           pickedRef.current = details.reason !== "escape-key";
+          typingRef.current = false;
+          // The list starts whole every time it opens.
           setQuery("");
         }
       }}
     >
       <ComboboxTrigger
-        className="border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-background dark:bg-input/30 dark:hover:bg-input/50 flex h-12 w-full min-w-0 items-center justify-between gap-1.5 rounded-md border py-2 pr-2.5 pl-3 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-3 md:h-10 md:pr-2 md:pl-2.5"
-        aria-label={label}
+        className={cn(fieldTriggerClassName, "whitespace-nowrap")}
+        aria-label={`${label}: ${value ?? "Select frequency"}`}
+        onKeyDown={(event) => {
+          // Type to search: a key on the closed field opens the list with it;
+          // keys typed fast keep adding to the search until it has focus.
+          if (
+            event.key.length !== 1 ||
+            event.key === " " ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey
+          ) {
+            return;
+          }
+          event.preventDefault();
+          (
+            event as typeof event & { preventBaseUIHandler?: () => void }
+          ).preventBaseUIHandler?.();
+          const continuing = typingRef.current;
+          typingRef.current = true;
+          setQuery((current) => (continuing ? current : "") + event.key);
+          setOpen(true);
+        }}
       >
         <span
           className={cn("truncate", !value && "text-placeholder-foreground")}
@@ -780,20 +1283,30 @@ function ScheduleCombobox({
       </ComboboxTrigger>
       <ComboboxContent
         sideOffset={2}
-        className="w-72 tabular-nums data-closed:animate-none data-closed:duration-0"
+        className="flex w-80 flex-col tabular-nums data-closed:animate-none data-closed:duration-0"
         finalFocus={() => !pickedRef.current}
       >
-        <ComboboxInput
-          showTrigger={false}
-          className="h-12! rounded-sm bg-transparent! md:h-10!"
-          aria-label="Search schedules"
-          placeholder="Type eg. 1-0-1, SOS, Q6H"
-        />
-        <ComboboxEmpty>No schedules found.</ComboboxEmpty>
-        <ComboboxList showScrollbar>
+        <div className={popoverListHeader}>
+          <ComboboxInput
+            showTrigger={false}
+            className="w-full"
+            aria-label="Search frequencies"
+            placeholder="Type e.g. 1-0-1, SOS, Q6H"
+            onFocus={(event) => {
+              typingRef.current = false;
+              // Typed on the field: the caret goes after what was typed.
+              const input = event.currentTarget;
+              requestAnimationFrame(() =>
+                input.setSelectionRange(input.value.length, input.value.length)
+              );
+            }}
+          />
+        </div>
+        <ComboboxEmpty>No frequency found</ComboboxEmpty>
+        <ComboboxList className={cn(popoverList, "min-h-0 flex-1")}>
           {(item: string) => (
-            <ComboboxItem key={item} value={item} className="min-h-10">
-              {item} ({SCHEDULE_DESCRIPTIONS.get(item)})
+            <ComboboxItem key={item} value={item} className={popoverListItem}>
+              {frequencyLabel(item)}
             </ComboboxItem>
           )}
         </ComboboxList>
@@ -805,15 +1318,15 @@ function ScheduleCombobox({
 function ScheduleCell({ row }: DoseCellProps) {
   const { updateDose, focusDuration } = useMedicationGrid();
   return (
-    <DoseStack row={row}>
+    <DoseStack row={row} label="Frequency">
       {(dose, index) => (
         <ScheduleCombobox
           value={dose.schedule}
-          label={`Schedule for ${doseLabel(row, index)}`}
+          label={`Frequency, ${doseLabel(row, index)}`}
           onChange={(schedule) => {
             updateDose(row.original.id, dose.id, {
               schedule,
-              ...(schedule !== PRN_SCHEDULE && { prnReasons: [] }),
+              ...(schedule !== PRN_SCHEDULE && { prnReason: null }),
             });
             if (schedule) focusDuration(dose.id);
           }}
@@ -823,7 +1336,11 @@ function ScheduleCell({ row }: DoseCellProps) {
   );
 }
 
-/** Searchable multi-select grouped as favorites, recently used, then the rest. */
+/**
+ * Searchable multi-select with checkboxes: what was picked when the list
+ * opened heads it under Selected (rows ticked while it's open stay put), then
+ * starred, recently used and the rest.
+ */
 function FavoritesMultiCombobox({
   value,
   label,
@@ -852,22 +1369,31 @@ function FavoritesMultiCombobox({
   const { favorites, toggleFavorite, recents, recordRecents } = picks;
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
+  const [openSnapshot, setOpenedWith] = React.useState<string[]>([]);
+  // Closed, the list follows the value, so it opens already in order (and
+  // Base UI scrolls to the selected rows at the top, not further down).
+  const openedWith = open ? openSnapshot : value;
   const search = query.trim().toLowerCase();
 
   const groups = React.useMemo(() => {
     const matches = (item: string) => item.toLowerCase().includes(search);
-    const favoriteItems = favorites.filter(matches);
-    const recentItems = recents.filter(
-      (item) => !favorites.includes(item) && matches(item)
+    const selected = openedWith.filter(matches);
+    const favoriteItems = favorites.filter(
+      (item) => !openedWith.includes(item) && matches(item)
     );
-    const listed = new Set([...favoriteItems, ...recentItems]);
+    const recentItems = recents.filter(
+      (item) =>
+        !openedWith.includes(item) && !favorites.includes(item) && matches(item)
+    );
+    const listed = new Set([...selected, ...favoriteItems, ...recentItems]);
     const rest = options.filter((item) => !listed.has(item) && matches(item));
     return [
-      { value: "Favorites", items: favoriteItems },
+      { value: "Selected", items: selected },
+      { value: "Starred", items: favoriteItems },
       { value: "Recently used", items: recentItems },
       { value: allLabel, items: rest },
     ].filter((group) => group.items.length > 0);
-  }, [favorites, recents, options, allLabel, search]);
+  }, [favorites, recents, options, allLabel, search, openedWith]);
 
   return (
     <Combobox
@@ -885,13 +1411,14 @@ function FavoritesMultiCombobox({
       onInputValueChange={setQuery}
       open={open}
       onOpenChange={(next) => {
+        if (next && !open) setOpenedWith(value);
         setOpen(next);
         if (!next) setQuery("");
       }}
     >
       <ComboboxTrigger
         className={cn(
-          "border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-background dark:bg-input/30 dark:hover:bg-input/50 flex h-12 w-full min-w-0 items-center justify-between gap-1.5 rounded-md border py-2 pr-2.5 pl-3 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-3 md:h-10 md:pr-2 md:pl-2.5",
+          fieldTriggerClassName,
           expanded && "h-auto min-h-12 py-1.5 md:h-auto md:min-h-10"
         )}
         aria-label={label}
@@ -926,82 +1453,73 @@ function FavoritesMultiCombobox({
       </ComboboxTrigger>
       <ComboboxContent
         sideOffset={2}
-        className="flex w-(--anchor-width) min-w-80 flex-col tabular-nums"
+        className="flex w-(--anchor-width) max-w-2xl min-w-80 flex-col tabular-nums"
       >
-        <ComboboxInput
-          showTrigger={false}
-          className="h-12! rounded-sm bg-transparent! md:h-10!"
-          aria-label={searchLabel}
-          aria-keyshortcuts="Alt+F"
-          placeholder={searchPlaceholder}
-          onKeyDown={(event) => {
-            // ⌥F / Alt+F stars the highlighted option, as in every CareUI search.
-            if (
-              !event.altKey ||
-              event.ctrlKey ||
-              event.metaKey ||
-              event.code !== "KeyF"
-            ) {
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            const activeOptionId = event.currentTarget.getAttribute(
-              "aria-activedescendant"
-            );
-            const item = activeOptionId
-              ? document.getElementById(activeOptionId)?.dataset.favoriteOption
-              : undefined;
-            if (item && options.includes(item)) toggleFavorite(item);
-          }}
-        />
+        <div className={popoverListHeader}>
+          <ComboboxInput
+            showTrigger={false}
+            className="w-full"
+            aria-label={searchLabel}
+            aria-keyshortcuts={STAR_SHORTCUT_ARIA}
+            placeholder={searchPlaceholder}
+            onKeyDown={(event) => {
+              // Ctrl+D / ⌘D stars the highlighted option, as in every CareUI search.
+              if (!isStarShortcut(event)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const activeOptionId = event.currentTarget.getAttribute(
+                "aria-activedescendant"
+              );
+              const item = activeOptionId
+                ? document.getElementById(activeOptionId)?.dataset
+                    .favoriteOption
+                : undefined;
+              if (item && options.includes(item)) toggleFavorite(item);
+            }}
+          />
+        </div>
         <ComboboxEmpty>{emptyText}</ComboboxEmpty>
-        <ComboboxList showScrollbar className="min-h-0 flex-1">
-          {(group: { value: string; items: string[] }, groupIndex: number) => (
-            <ComboboxGroup key={group.value} items={group.items}>
-              <ComboboxLabel className="px-2 py-2 text-xs font-medium">
+        <ComboboxList className={cn(popoverList, "min-h-0 flex-1")}>
+          {(group: { value: string; items: string[] }) => (
+            <ComboboxGroup
+              key={group.value}
+              items={group.items}
+              className={popoverListGroup}
+            >
+              <ComboboxLabel className={popoverListLabel}>
                 {group.value}
               </ComboboxLabel>
               <ComboboxCollection>
-                {(item: string) => {
-                  const isFavorite = favorites.includes(item);
-                  return (
-                    <div key={item} className="relative flex items-center">
-                      {/* Move the selected check to the start; the star owns the end. */}
-                      <ComboboxItem
-                        value={item}
-                        data-favorite-option={item}
-                        className="min-h-10 flex-1 pr-12 pl-8 [&>span:last-child]:right-auto [&>span:last-child]:left-2"
-                      >
+                {(item: string) => (
+                  <div key={item} className="relative flex items-center">
+                    {/* A checkbox says more than one can be picked; the
+                        star owns the row's end. */}
+                    <ComboboxItem
+                      showIndicator={false}
+                      value={item}
+                      data-favorite-option={item}
+                      className={cn(
+                        popoverListItem,
+                        popoverListItemWithAction,
+                        "flex-1"
+                      )}
+                    >
+                      <FilterChoiceMark
+                        multiple
+                        checked={value.includes(item)}
+                      />
+                      <span className="min-w-0 flex-1 wrap-anywhere">
                         {item}
-                      </ComboboxItem>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`${isFavorite ? "Remove" : "Add"} ${item} ${isFavorite ? "from" : "to"} favorites`}
-                        aria-pressed={isFavorite}
-                        className="absolute end-1"
-                        onPointerDown={(event) => event.preventDefault()}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          toggleFavorite(item);
-                        }}
-                      >
-                        <Star
-                          aria-hidden="true"
-                          className={cn(
-                            "size-4",
-                            isFavorite && "fill-current text-amber-500"
-                          )}
-                        />
-                      </Button>
-                    </div>
-                  );
-                }}
+                      </span>
+                    </ComboboxItem>
+                    <StarButton
+                      name={item}
+                      starred={favorites.includes(item)}
+                      onToggle={() => toggleFavorite(item)}
+                    />
+                  </div>
+                )}
               </ComboboxCollection>
-              {groupIndex < groups.length - 1 && <ComboboxSeparator />}
             </ComboboxGroup>
           )}
         </ComboboxList>
@@ -1057,7 +1575,7 @@ function InstructionsCell({ row }: DoseCellProps) {
 
   return (
     <div ref={stackRef}>
-      <DoseStack row={row}>
+      <DoseStack row={row} label="Instructions">
         {(dose, index) => (
           <FavoritesMultiCombobox
             value={dose.instructions}
@@ -1164,36 +1682,153 @@ function gridTabOrder(grid: Element) {
   );
 }
 
-function DoseOptionsCell({ row }: DoseCellProps) {
-  const { openOptions } = useMedicationGrid();
+/**
+ * The options sheet's fields that hold more than a new medicine starts with:
+ * route other than oral, site, method, an intent other than order, a date
+ * other than today, or a requester of its own.
+ */
+function optionsSet(medication: MedicationRequest, dose: DoseLine) {
+  return [
+    dose.route !== "Oral" && "route",
+    dose.site && "site",
+    dose.method && "method",
+    medication.intent !== "Order" && "intent",
+    !medication.authoredOn.startsWith(format(new Date(), "yyyy-MM-dd")) &&
+      "authored on",
+    medication.requester && "requester",
+  ].filter((field): field is string => !!field);
+}
+
+function DoseOptionsButton({
+  row,
+  dose,
+  index,
+}: DoseCellProps & { dose: DoseLine; index: number }) {
+  const { openOptions, optionsDoseId } = useMedicationGrid();
+  const set = optionsSet(row.original, dose);
+  const setText =
+    set.length > 0 &&
+    `Set: ${set.join(", ").replace(/^./, (first) => first.toUpperCase())}`;
   return (
-    <DoseStack row={row}>
-      {(dose, index) => (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="mx-auto"
-              data-options-dose-id={dose.id}
-              aria-label={`More options for ${doseLabel(row, index)}`}
-              aria-haspopup="dialog"
-              // Focusing on press re-activates the row and shifts layout before the click lands.
-              onPointerDown={(event) => {
-                if (event.button === 0) event.preventDefault();
-              }}
-              onClick={(event) =>
-                openOptions(row.original.id, dose.id, event.currentTarget)
-              }
-            >
-              <ArrowRight aria-hidden="true" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>More options</TooltipContent>
-        </Tooltip>
-      )}
-    </DoseStack>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          // The line whose options the sheet shows is ringed.
+          className="aria-expanded:ring-primary relative aria-expanded:ring-2"
+          data-options-dose-id={dose.id}
+          aria-label={[`More options, ${doseLabel(row, index)}`, setText]
+            .filter(Boolean)
+            .join(", ")}
+          aria-haspopup="dialog"
+          aria-expanded={optionsDoseId === dose.id}
+          // Focusing on press re-activates the row and shifts layout before the click lands.
+          onPointerDown={(event) => {
+            if (event.button === 0) event.preventDefault();
+          }}
+          onClick={(event) =>
+            openOptions(row.original.id, dose.id, event.currentTarget)
+          }
+        >
+          <ArrowRight aria-hidden="true" />
+          {setText && (
+            // A dot: the sheet holds something for this line.
+            <Indicator
+              variant="outlined"
+              tone="primary"
+              size="sm"
+              className="absolute end-1.5 top-1.5"
+            />
+          )}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {setText ? (
+          <div className="flex flex-col">
+            <span>More options</span>
+            <span className="opacity-80">{setText}</span>
+          </div>
+        ) : (
+          "More options"
+        )}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** A dose line's dose, schedule and duration: "1 Tablet · 1-0-1 · 5 days". */
+function doseSummary(dose: DoseLine) {
+  // A new dose holds only its unit until an amount is typed: no dose yet.
+  const dosage = parseDosage(dose.dosage).amount ? dose.dosage : null;
+  return [dosage, dose.schedule, dose.duration].filter(Boolean).join(" · ");
+}
+
+/**
+ * Today and the few days back an order is entered late; an older date is
+ * typed or picked on the calendar. Future days are blocked, and a new day
+ * keeps the order's time.
+ */
+function AuthoredOnPicker({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const day = value.slice(0, 10);
+  const time = value.slice(10) || "T00:00";
+  const todayISO = format(new Date(), "yyyy-MM-dd");
+  const presets = [0, 1, 2, 3].map((daysBack) => {
+    const date = subDays(new Date(), daysBack);
+    return {
+      label: ["Today", "Yesterday", "2 days ago", "3 days ago"][daysBack],
+      value: format(date, "yyyy-MM-dd"),
+      detail: format(date, "d MMM"),
+    };
+  });
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          id={id}
+          type="button"
+          variant="outline"
+          className="w-full min-w-0 justify-between font-normal"
+        >
+          {/* Laid out as CareUI's DatePicker trigger. */}
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <CalendarDays aria-hidden="true" className="size-4" />
+            <span className="truncate">
+              {format(new Date(value), "d MMM yyyy")}
+            </span>
+          </span>
+          <ChevronDown aria-hidden="true" className="size-4 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80 p-0">
+        <DatePresetCommand
+          title="Authored on"
+          description="When it was prescribed"
+          options={presets}
+          initialValue={day}
+          validate={(next) =>
+            next > todayISO ? "Can’t be in the future" : null
+          }
+          detailFor={(next) => format(new Date(`${next}T00:00`), "d MMM")}
+          max={todayISO}
+          rangeHint="Up to today."
+          onPick={(next) => {
+            if (next !== day) onChange(`${next}${time}`);
+            setOpen(false);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -1233,6 +1868,15 @@ function MedicationOptionsSheet({
     if (trigger) returnFocusRef.current = trigger;
   }, [selectedDoseId, returnFocusRef]);
 
+  const doseIndex = medication && dose ? medication.doses.indexOf(dose) : -1;
+  /** Moves to the previous or next dose line of the same medicine. */
+  const goDose = (offset: number) => {
+    const next = medication?.doses[doseIndex + offset];
+    if (medication && next) {
+      onTargetChange({ medicationId: medication.id, doseId: next.id });
+    }
+  };
+
   const navigate = (offset: number) => {
     const next = medications[index + offset];
     if (!next) return;
@@ -1271,7 +1915,7 @@ function MedicationOptionsSheet({
                 <Button
                   type="button"
                   variant="outline"
-                  size="icon-lg"
+                  size="icon"
                   aria-label="Previous medicine"
                   disabled={index <= 0}
                   onClick={() => navigate(-1)}
@@ -1286,7 +1930,7 @@ function MedicationOptionsSheet({
                 <Button
                   type="button"
                   variant="outline"
-                  size="icon-lg"
+                  size="icon"
                   aria-label="Next medicine"
                   disabled={index >= medications.length - 1}
                   onClick={() => navigate(1)}
@@ -1312,52 +1956,134 @@ function MedicationOptionsSheet({
                 aria-live="polite"
                 aria-atomic="true"
               >
-                <SheetDescription>More options for</SheetDescription>
+                <SheetDescription>More options</SheetDescription>
                 <SheetTitle className="leading-snug wrap-break-word">
                   {medication.medicine}
                 </SheetTitle>
               </div>
               <FieldGroup className="gap-5 px-1 pb-1">
                 {medication.doses.length > 1 && (
+                  // Which dose line the fields below are for.
                   <Field>
                     <FieldLabel htmlFor={`${idPrefix}-dose`}>Dose</FieldLabel>
                     <Select
-                      items={medication.doses.map((entry, doseIndex) => ({
-                        value: entry.id,
-                        label: `Dose ${doseIndex + 1}${entry.dosage ? ` - ${entry.dosage}` : ""}${entry.duration ? ` - ${entry.duration}` : ""}`,
-                      }))}
                       value={dose.id}
                       onValueChange={(doseId) => {
-                        if (doseId)
+                        if (doseId) {
                           onTargetChange({
                             medicationId: medication.id,
                             doseId,
                           });
+                        }
                       }}
                     >
-                      <SelectTrigger
-                        id={`${idPrefix}-dose`}
-                        className="w-full min-w-0 gap-0 py-0 pl-0 tabular-nums md:pl-0"
-                      >
-                        <span className="bg-muted/50 flex shrink-0 items-center self-stretch rounded-s-md border-e px-3">
-                          Dose{" "}
-                          {medication.doses.findIndex(
-                            (entry) => entry.id === dose.id
-                          ) + 1}
-                        </span>
-                        <SelectValue className="min-w-0 flex-1 px-3 text-left">
-                          <span className="truncate">
-                            {dose.duration || dose.dosage || "No duration set"}
+                      {/* The trigger spans the whole field and draws it, so a
+                          click on the dose number or the summary opens the
+                          list, and the list lines up with the field. The
+                          arrows sit above it; the text lets clicks through. */}
+                      <div className="relative flex h-12 w-full min-w-0 items-stretch p-px md:h-10">
+                        <SelectTrigger
+                          id={`${idPrefix}-dose`}
+                          className="absolute inset-0 h-auto w-full justify-end md:h-auto"
+                        >
+                          <SelectValue className="sr-only">
+                            {(value: string) => {
+                              const at = medication.doses.findIndex(
+                                (entry) => entry.id === value
+                              );
+                              return at < 0
+                                ? ""
+                                : `Dose ${at + 1}: ${
+                                    doseSummary(medication.doses[at]) ||
+                                    "No dose"
+                                  }`;
+                            }}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="relative h-auto shrink-0 rounded-e-none md:h-auto"
+                              aria-label="Previous dose"
+                              disabled={doseIndex <= 0}
+                              onClick={() => goDose(-1)}
+                            >
+                              <ChevronLeft aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>Previous dose</TooltipContent>
+                        </Tooltip>
+                        <Separator
+                          orientation="vertical"
+                          className="bg-input pointer-events-none relative"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="bg-soft-background pointer-events-none relative flex shrink-0 items-center gap-1 px-3 text-sm font-medium tabular-nums"
+                        >
+                          Dose {doseIndex + 1}
+                          <span className="text-muted-foreground font-normal">
+                            / {medication.doses.length}
                           </span>
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent alignItemWithTrigger={false}>
+                        </span>
+                        <Separator
+                          orientation="vertical"
+                          className="bg-input pointer-events-none relative"
+                        />
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="relative h-auto shrink-0 rounded-none md:h-auto"
+                              aria-label="Next dose"
+                              disabled={
+                                doseIndex >= medication.doses.length - 1
+                              }
+                              onClick={() => goDose(1)}
+                            >
+                              <ChevronRight aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>Next dose</TooltipContent>
+                        </Tooltip>
+                        <Separator
+                          orientation="vertical"
+                          className="bg-input pointer-events-none relative"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none relative flex min-w-0 flex-1 items-center ps-2.5 pe-9 text-sm tabular-nums"
+                        >
+                          <span className="truncate">
+                            {doseSummary(dose) || (
+                              <span className="text-muted-foreground">
+                                No dose
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                      </div>
+                      <SelectContent
+                        alignItemWithTrigger={false}
+                        className="w-(--anchor-width) max-w-(--anchor-width)"
+                      >
                         <SelectGroup>
-                          {medication.doses.map((entry, doseIndex) => (
-                            <SelectItem key={entry.id} value={entry.id}>
-                              Dose {doseIndex + 1}
-                              {entry.dosage ? ` - ${entry.dosage}` : ""}
-                              {entry.duration ? ` - ${entry.duration}` : ""}
+                          {medication.doses.map((entry, at) => (
+                            // One line: the dose's number, then what it is.
+                            <SelectItem
+                              key={entry.id}
+                              value={entry.id}
+                              className="tabular-nums"
+                            >
+                              <span className="shrink-0">Dose {at + 1}:</span>
+                              <span className="text-muted-foreground truncate">
+                                {doseSummary(entry) || "No dose"}
+                              </span>
                             </SelectItem>
                           ))}
                         </SelectGroup>
@@ -1437,15 +2163,11 @@ function MedicationOptionsSheet({
                   <FieldLabel htmlFor={`${idPrefix}-authored-on`}>
                     Authored on
                   </FieldLabel>
-                  <Input
+                  <AuthoredOnPicker
                     id={`${idPrefix}-authored-on`}
-                    type="datetime-local"
-                    className="min-w-0"
                     value={medication.authoredOn}
-                    onChange={(event) =>
-                      onUpdate(medication.id, {
-                        authoredOn: event.target.value,
-                      })
+                    onChange={(authoredOn) =>
+                      onUpdate(medication.id, { authoredOn })
                     }
                   />
                 </Field>
@@ -1491,18 +2213,6 @@ function MedicationOptionsSheet({
                     </SelectContent>
                   </Select>
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor={`${idPrefix}-note`}>Note</FieldLabel>
-                  <Textarea
-                    id={`${idPrefix}-note`}
-                    rows={2}
-                    placeholder="Enter additional note"
-                    value={medication.note}
-                    onChange={(event) =>
-                      onUpdate(medication.id, { note: event.target.value })
-                    }
-                  />
-                </Field>
               </FieldGroup>
             </SheetBody>
             <SheetFooter>
@@ -1516,15 +2226,13 @@ function MedicationOptionsSheet({
 }
 
 function RowActionsCell({ row }: DoseCellProps) {
-  const { addDose, removeDose, removeMedication } = useMedicationGrid();
+  const { addDose, removeDose, confirmRemoveMedication } = useMedicationGrid();
   const medication = row.original;
-  const [removeConfirmationOpen, setRemoveConfirmationOpen] =
-    React.useState(false);
-
   return (
-    <>
-      <DoseStack row={row}>
-        {(dose) => (
+    <DoseStack row={row} edge="end">
+      {(dose, index) => (
+        <div className="flex w-full items-center justify-end gap-1">
+          <DoseOptionsButton row={row} dose={dose} index={index} />
           <DataTableRowActions triggerClassName="shadow-none">
             <DropdownMenuItem onClick={() => addDose(medication.id)}>
               <Plus aria-hidden="true" />
@@ -1542,53 +2250,256 @@ function RowActionsCell({ row }: DoseCellProps) {
             )}
             <DropdownMenuItem
               variant="destructive"
-              onClick={() => setRemoveConfirmationOpen(true)}
+              onClick={() => confirmRemoveMedication(medication.id)}
             >
               <Trash2 aria-hidden="true" />
               Remove medicine
             </DropdownMenuItem>
           </DataTableRowActions>
-        )}
-      </DoseStack>
-      <AlertDialog
-        open={removeConfirmationOpen}
-        onOpenChange={setRemoveConfirmationOpen}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove this medicine?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {medication.medicine} and all of its doses will be removed from
-              this request. This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                removeMedication(medication.id);
-                setRemoveConfirmationOpen(false);
-              }}
-            >
-              Remove medicine
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+        </div>
+      )}
+    </DoseStack>
   );
 }
 
-/** Saved notes stay readable until activated; SOS reasons remain directly editable. */
+/** Asks before a medicine and all its doses go (menu, or Alt+Backspace). */
+function RemoveMedicationDialog({
+  medication,
+  onCancel,
+  onConfirm,
+}: {
+  medication: MedicationRequest | undefined;
+  onCancel: () => void;
+  onConfirm: (medicationId: string) => void;
+}) {
+  return (
+    <AlertDialog
+      open={!!medication}
+      onOpenChange={(open) => {
+        if (!open) onCancel();
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove this medicine?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {medication?.medicine} and all of its doses will be removed from
+            this request. This action cannot be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            onClick={() => medication && onConfirm(medication.id)}
+          >
+            Remove medicine
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** One reason for SOS, picked from starred, recently used, then all reasons. */
+function ReasonCombobox({
+  id,
+  value,
+  label,
+  onChange,
+  picks,
+  defaultOpen = false,
+}: {
+  id: string;
+  value: string | null;
+  label: string;
+  onChange: (reason: string | null) => void;
+  picks: FavoritePicks;
+  defaultOpen?: boolean;
+}) {
+  const { favorites, toggleFavorite, recents, recordRecents } = picks;
+  const [open, setOpen] = React.useState(defaultOpen);
+  const [query, setQuery] = React.useState("");
+  const search = query.trim().toLowerCase();
+  const groups = React.useMemo(() => {
+    const matches = (item: string) => item.toLowerCase().includes(search);
+    const starred = favorites.filter(matches);
+    const recent = recents.filter(
+      (item) => !favorites.includes(item) && matches(item)
+    );
+    const listed = new Set([...starred, ...recent]);
+    return [
+      { value: "Starred", items: starred },
+      { value: "Recently used", items: recent },
+      {
+        value: "All reasons",
+        items: PRN_REASONS.filter((item) => !listed.has(item) && matches(item)),
+      },
+    ].filter((group) => group.items.length > 0);
+  }, [favorites, recents, search]);
+
+  return (
+    <Combobox
+      items={groups}
+      filter={null}
+      autoHighlight={!!search}
+      value={value}
+      onValueChange={(next: string | null) => {
+        if (next) recordRecents([next]);
+        onChange(next);
+      }}
+      inputValue={query}
+      onInputValueChange={setQuery}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+    >
+      <ComboboxTrigger
+        id={id}
+        className={fieldTriggerClassName}
+        aria-label={`${label}: ${value ?? "none"}`}
+      >
+        <span
+          className={cn(
+            "min-w-0 truncate",
+            !value && "text-placeholder-foreground"
+          )}
+        >
+          {value ?? "Select when to give, e.g. pain"}
+        </span>
+      </ComboboxTrigger>
+      <ComboboxContent
+        sideOffset={2}
+        className="flex w-(--anchor-width) max-w-md min-w-80 flex-col"
+      >
+        <div className={popoverListHeader}>
+          <ComboboxInput
+            showTrigger={false}
+            className="w-full"
+            aria-label="Search reasons for SOS"
+            aria-keyshortcuts={STAR_SHORTCUT_ARIA}
+            placeholder="Select when to give, e.g. pain"
+            onKeyDown={(event) => {
+              if (!isStarShortcut(event)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const activeOptionId = event.currentTarget.getAttribute(
+                "aria-activedescendant"
+              );
+              const item = activeOptionId
+                ? document.getElementById(activeOptionId)?.dataset
+                    .favoriteOption
+                : undefined;
+              if (item) toggleFavorite(item);
+            }}
+          />
+        </div>
+        <ComboboxEmpty>No reasons found.</ComboboxEmpty>
+        <ComboboxList className={cn(popoverList, "min-h-0 flex-1")}>
+          {(group: { value: string; items: string[] }) => (
+            <ComboboxGroup
+              key={group.value}
+              items={group.items}
+              className={popoverListGroup}
+            >
+              <ComboboxLabel className={popoverListLabel}>
+                {group.value}
+              </ComboboxLabel>
+              <ComboboxCollection>
+                {(item: string) => {
+                  const isFavorite = favorites.includes(item);
+                  return (
+                    <div key={item} className="relative flex items-center">
+                      <ComboboxItem
+                        showIndicator={false}
+                        value={item}
+                        data-favorite-option={item}
+                        className={cn(
+                          popoverListItem,
+                          popoverListItemWithAction,
+                          "flex-1"
+                        )}
+                      >
+                        <span className="min-w-0 flex-1 wrap-anywhere">
+                          {item}
+                        </span>
+                      </ComboboxItem>
+                      <StarButton
+                        name={item}
+                        starred={isFavorite}
+                        onToggle={() => toggleFavorite(item)}
+                      />
+                    </div>
+                  );
+                }}
+              </ComboboxCollection>
+            </ComboboxGroup>
+          )}
+        </ComboboxList>
+        <PickerKeyHints />
+      </ComboboxContent>
+    </Combobox>
+  );
+}
+
+/** The star at a picker row's end: stars the option, focus stays in the search. */
+function StarButton({
+  name,
+  starred,
+  onToggle,
+}: {
+  name: string;
+  starred: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={`${starred ? "Unstar" : "Star"}: ${name}`}
+      aria-pressed={starred}
+      className={popoverListAction}
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onToggle();
+      }}
+    >
+      <Star
+        aria-hidden="true"
+        className={cn(starred && "fill-current text-amber-500")}
+      />
+    </Button>
+  );
+}
+
+/**
+ * Under a medicine: each SOS dose's reason, then its note. Out of the active
+ * row a set reason and a note read as text; an empty note shows only in the
+ * active row (or one just left by a click, until the click ends).
+ */
 function NoteRow({ medication }: { medication: MedicationRequest }) {
-  const { updateNote, updateDose, activeId, setActiveId, prnReasonPicks } =
-    useMedicationGrid();
+  const {
+    updateNote,
+    updateDose,
+    activeId,
+    heldNoteId,
+    setActiveId,
+    prnReasonPicks,
+  } = useMedicationGrid();
   const [focusOnMount, setFocusOnMount] = React.useState(false);
+  const [openReasonFor, setOpenReasonFor] = React.useState<string | null>(null);
   const isActive = activeId === medication.id;
+  const several = medication.doses.length > 1;
   const prnDoses = medication.doses
     .map((dose, index) => ({ dose, index }))
     .filter(({ dose }) => dose.schedule === PRN_SCHEDULE);
+  const showNote =
+    !!medication.note || isActive || heldNoteId === medication.id;
 
   const focusAtEnd = React.useCallback((el: HTMLTextAreaElement | null) => {
     if (!el) return;
@@ -1596,41 +2507,64 @@ function NoteRow({ medication }: { medication: MedicationRequest }) {
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
 
-  const prnReasons = prnDoses.length > 0 && (
-    <div className="flex flex-col gap-2 px-2 pt-2">
-      {prnDoses.map(({ dose, index }) => (
-        <div key={dose.id} className="w-full">
-          <FavoritesMultiCombobox
-            value={dose.prnReasons}
-            label={`Select reason for SOS, ${medication.medicine}${
-              medication.doses.length > 1 ? `, dose ${index + 1}` : ""
-            }`}
-            expanded={isActive}
-            onChange={(prnReasons) =>
-              updateDose(medication.id, dose.id, { prnReasons })
-            }
-            options={PRN_REASONS}
-            picks={prnReasonPicks}
-            placeholder="Select reason for SOS"
-            searchLabel="Search reasons for SOS"
-            searchPlaceholder="Select reason for SOS"
-            emptyText="No reasons found."
-            allLabel="All reasons"
-          />
-        </div>
-      ))}
-    </div>
-  );
+  if (!prnDoses.length && !showNote) return null;
 
-  if (medication.note && !isActive) {
-    return (
-      <>
-        {prnReasons}
-        <div className="px-2 py-1.5">
+  return (
+    <div
+      data-medication-row-id={medication.id}
+      className={cn(
+        "flex flex-col gap-2 px-2 py-2",
+        // The active row's outline is drawn inside its edge.
+        isActive && "pe-3 pb-3"
+      )}
+    >
+      {prnDoses.map(({ dose, index }) => {
+        const label = `Reason for SOS${several ? ` · Dose ${index + 1}` : ""}`;
+        const fieldId = `${dose.id}-prn-reason`;
+        if (dose.prnReason && !isActive && openReasonFor !== dose.id) {
+          return (
+            <button
+              key={dose.id}
+              type="button"
+              data-medication-note-preview
+              className="focus-visible:ring-ring/50 flex w-full cursor-pointer rounded-sm px-1 text-left text-sm outline-none focus-visible:ring-3"
+              onClick={() => {
+                setOpenReasonFor(dose.id);
+                setActiveId(medication.id);
+              }}
+            >
+              <span>
+                <span className="font-medium">{label}:</span> {dose.prnReason}
+              </span>
+              <span className="sr-only">
+                , edit reason for SOS, {medication.medicine}
+              </span>
+            </button>
+          );
+        }
+        return (
+          <Field key={dose.id} className="gap-1.5">
+            <FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
+            <ReasonCombobox
+              id={fieldId}
+              value={dose.prnReason}
+              label={`${label}, ${medication.medicine}`}
+              picks={prnReasonPicks}
+              defaultOpen={openReasonFor === dose.id}
+              onChange={(prnReason) => {
+                setOpenReasonFor(null);
+                updateDose(medication.id, dose.id, { prnReason });
+              }}
+            />
+          </Field>
+        );
+      })}
+      {showNote &&
+        (medication.note && !isActive ? (
           <button
             type="button"
             data-medication-note-preview
-            className="focus-visible:ring-ring/50 flex w-full cursor-text items-center gap-2 rounded-sm text-left text-sm whitespace-normal outline-none focus-visible:ring-3"
+            className="focus-visible:ring-ring/50 flex w-full cursor-text items-center gap-2 rounded-sm px-1 text-left text-sm whitespace-normal outline-none focus-visible:ring-3"
             onClick={() => {
               setFocusOnMount(true);
               setActiveId(medication.id);
@@ -1639,29 +2573,36 @@ function NoteRow({ medication }: { medication: MedicationRequest }) {
             <span className="flex-1">
               <span className="font-medium">Note:</span> {medication.note}
             </span>
-            <span className="sr-only">(edit note)</span>
+            <span className="sr-only">, edit note, {medication.medicine}</span>
           </button>
-        </div>
-      </>
-    );
-  }
+        ) : (
+          <Field className="gap-1.5">
+            <FieldLabel htmlFor={`${medication.id}-note`}>Note</FieldLabel>
+            <Textarea
+              id={`${medication.id}-note`}
+              rows={1}
+              className="bg-background max-h-56 min-h-10 resize-none"
+              aria-label={`Note, ${medication.medicine}`}
+              placeholder="Add note"
+              value={medication.note}
+              ref={focusOnMount ? focusAtEnd : undefined}
+              onFocus={() => setActiveId(medication.id)}
+              onBlur={() => setFocusOnMount(false)}
+              onChange={(e) => updateNote(medication.id, e.target.value)}
+            />
+          </Field>
+        ))}
+    </div>
+  );
+}
 
+function RequiredHeader({ children }: { children: React.ReactNode }) {
   return (
     <>
-      {prnReasons}
-      <div className="px-2 py-2">
-        <Textarea
-          rows={1}
-          className="bg-background min-h-10 resize-none"
-          aria-label={`Note for ${medication.medicine}`}
-          placeholder="Add note"
-          value={medication.note}
-          ref={focusOnMount ? focusAtEnd : undefined}
-          onFocus={() => setActiveId(medication.id)}
-          onBlur={() => setFocusOnMount(false)}
-          onChange={(e) => updateNote(medication.id, e.target.value)}
-        />
-      </div>
+      {children}{" "}
+      <span className="text-destructive" aria-hidden="true">
+        *
+      </span>
     </>
   );
 }
@@ -1672,7 +2613,10 @@ const columns: ColumnDef<MedicationRequest>[] = [
     header: "Sl.",
     cell: ({ row }) => `${row.index + 1}.`,
     meta: {
-      className: "w-10 text-center",
+      // Below a 72rem table it folds away (the number moves before the name),
+      // but stays a column, so the table keeps its shape.
+      className:
+        "w-10 text-center @max-6xl:invisible @max-6xl:w-0 @max-6xl:border-r-0! @max-6xl:p-0 @max-4xl:hidden",
       spanExpandedRow: true,
     },
   },
@@ -1683,65 +2627,59 @@ const columns: ColumnDef<MedicationRequest>[] = [
     cell: ({ row }) => <MedicineCell row={row} />,
     meta: {
       className:
-        "relative w-[20%] whitespace-normal font-medium @max-2xl:flex-1",
+        "relative whitespace-normal font-medium @6xl:w-1/5 @max-4xl:col-span-2",
       spanExpandedRow: true,
     },
   },
   {
     id: "dosage",
-    header: "Dose",
+    header: () => <RequiredHeader>Dose</RequiredHeader>,
     cell: ({ row }) => <DosageCell row={row} />,
-    meta: { className: "w-[20%] @max-2xl:basis-full" },
+    meta: { className: "w-48 @max-4xl:w-auto" },
   },
   {
     id: "schedule",
-    header: "Schedule",
+    header: () => <RequiredHeader>Frequency</RequiredHeader>,
     cell: ({ row }) => <ScheduleCell row={row} />,
-    meta: {
-      className:
-        "w-fit max-w-[10%] whitespace-nowrap @max-2xl:w-fit @max-2xl:basis-auto",
-    },
+    meta: { className: "w-40 whitespace-nowrap @6xl:w-44 @max-4xl:w-auto" },
   },
   {
     id: "duration",
     header: "Duration",
     cell: ({ row }) => <DurationCell row={row} />,
-    meta: {
-      className:
-        "w-fit max-w-[10%] whitespace-nowrap @max-2xl:w-48 @max-2xl:basis-auto",
-    },
+    meta: { className: "w-44 whitespace-nowrap @6xl:w-60 @max-4xl:w-auto" },
   },
   {
     id: "instructions",
     header: "Instructions",
     cell: ({ row }) => <InstructionsCell row={row} />,
-    meta: { className: "@max-2xl:flex-1" },
-  },
-  {
-    id: "options",
-    header: "Options",
-    cell: ({ row }) => <DoseOptionsCell row={row} />,
-    meta: { className: "w-20" },
+    meta: { className: "w-36 @6xl:w-auto @max-4xl:w-auto" },
   },
   {
     id: "actions",
     header: () => <span className="sr-only">Actions</span>,
     cell: ({ row }) => <RowActionsCell row={row} />,
-    meta: { className: "w-14" },
+    meta: { className: "w-26 @max-4xl:col-span-2 @max-4xl:w-auto" },
   },
 ];
 
 const gridClassName = cn(
   "@container tabular-nums [&_table]:table-fixed",
   "[&_tbody_td[rowspan]]:cursor-pointer",
+  // A medicine with nothing under it (no note, no SOS) has no second row.
+  "[&_tr:has(>td[colspan]:empty)]:hidden",
   // Active record: tint and outline the row together with its note.
   "[&_tbody:has([data-row-active])]:bg-primary-50 dark:[&_tbody:has([data-row-active])]:bg-primary-950/40",
   "[&_tbody:has([data-row-active])]:outline-primary [&_tbody:has([data-row-active])]:outline-2 [&_tbody:has([data-row-active])]:-outline-offset-3",
   "[&_tbody:has([data-row-active])_tr:hover]:bg-transparent",
-  // Narrow containers stack cells instead of scrolling horizontally.
-  "@max-2xl:[&_thead]:hidden @max-2xl:[&_table]:block @max-2xl:[&_tbody]:block",
-  "@max-2xl:[&_tr]:flex @max-2xl:[&_tr]:flex-wrap @max-2xl:[&_tr]:items-center",
-  "@max-2xl:[&_td]:block @max-2xl:[&_td:not(:last-child)]:border-r-0 @max-2xl:[&_td[colspan]]:w-full"
+  // The requester row below closes the table.
+  "[&>div]:rounded-b-none",
+  // Below a 56rem table each medicine stacks into a bordered card: its
+  // fields in two columns, each named, the note across both.
+  "@max-4xl:[&>div]:overflow-visible @max-4xl:[&>div]:border-0",
+  "@max-4xl:[&_thead]:hidden @max-4xl:[&_table]:block @max-4xl:[&_tbody]:mb-3 @max-4xl:[&_tbody]:block @max-4xl:[&_tbody]:rounded-md @max-4xl:[&_tbody]:border",
+  "@max-4xl:[&_tr]:grid @max-4xl:[&_tr]:grid-cols-2 @max-4xl:[&_tr]:border-0",
+  "@max-4xl:[&_td]:block @max-4xl:[&_td]:border-0! @max-4xl:[&_td[colspan]]:col-span-2"
 );
 
 const SOURCE_BADGE_VARIANTS: Record<
@@ -1758,11 +2696,14 @@ function MedicationPicker({
   onSelect,
   defaultOpen = false,
   hasMedications = false,
+  listedMedicines,
   starredMedicines,
 }: {
   onSelect: (medicine: string) => void;
   defaultOpen?: boolean;
   hasMedications?: boolean;
+  /** Medicines already in the list, marked "In list". */
+  listedMedicines: Set<string>;
   starredMedicines: StarredMedicines;
 }) {
   const fieldRef = React.useRef<HTMLDivElement>(null);
@@ -1877,6 +2818,26 @@ function MedicationPicker({
     typeFiltersOpen,
   ]);
 
+  // The catalog's matches, for when the chosen sources have none.
+  const catalogMatches = React.useMemo(() => {
+    const query = typeFiltersOpen ? "" : search.trim().toLowerCase();
+    if (!query) return [];
+    return MEDICATION_PICKER_ITEMS.filter(
+      (item) =>
+        item.source === "Catalog" &&
+        `${item.title} ${item.detail ?? ""} ${item.medicine}`
+          .toLowerCase()
+          .includes(query)
+    );
+  }, [search, typeFiltersOpen]);
+  const offerCatalogSearch =
+    !typeFiltersOpen &&
+    !!search.trim() &&
+    !selectedSources.has("All") &&
+    !selectedSources.has("Catalog") &&
+    matching.length > 0 &&
+    catalogMatches.length > 0;
+
   const openProductCategories = (productType: MedicationProductType) => {
     setSelectedProductTypes(new Set([productType]));
     setSelectedProductCategories(
@@ -1990,12 +2951,22 @@ function MedicationPicker({
 
   const productGroups = React.useMemo(() => {
     if (!selectedSources.has("All")) {
-      return [...selectedSources].map((source) => ({
-        value: source,
-        items: matching
-          .filter((item) => item.source === source)
-          .map((item) => item.medicine),
-      }));
+      const groups = [...selectedSources]
+        .map((source) => ({
+          value: source,
+          items: matching
+            .filter((item) => item.source === source)
+            .map((item) => item.medicine),
+        }))
+        .filter((group) => group.items.length > 0);
+      if (groups.length || selectedSources.has("Catalog")) return groups;
+      // Nothing in the chosen sources: the catalog's matches follow.
+      return [
+        {
+          value: "No products match · from catalog",
+          items: catalogMatches.map((item) => item.medicine),
+        },
+      ].filter((group) => group.items.length > 0);
     }
 
     if (selectedProductTypes.size || selectedProductCategories.size) {
@@ -2007,6 +2978,8 @@ function MedicationPicker({
       ];
     }
 
+    // Starred and recently used first, then every product (all of them
+    // with nothing typed, as a search already finds every category's).
     const featured = matching.filter((item) => starred.has(item.medicine));
     const featuredIds = new Set(featured.map((item) => item.medicine));
     const frequent = matching.filter(
@@ -2016,25 +2989,26 @@ function MedicationPicker({
       ...featuredIds,
       ...frequent.map((item) => item.medicine),
     ]);
-    const remaining = search.trim()
-      ? matching.filter((item) => !includedIds.has(item.medicine))
-      : [];
+    const remaining = matching.filter(
+      (item) => !includedIds.has(item.medicine)
+    );
 
     return [
       featured.length && {
-        value: "Personal + your starred list",
+        value: "Your starred list",
         items: featured.map((item) => item.medicine),
       },
       frequent.length && {
-        value: "Frequently used",
+        value: "Recently used",
         items: frequent.map((item) => item.medicine),
       },
       remaining.length && {
-        value: "All medications",
+        value: search.trim() ? "Products" : "All products",
         items: remaining.map((item) => item.medicine),
       },
     ].filter((group): group is { value: string; items: string[] } => !!group);
   }, [
+    catalogMatches,
     matching,
     search,
     selectedProductCategories,
@@ -2185,7 +3159,7 @@ function MedicationPicker({
     const willBeStarred = !starred.has(medicine);
     starredMedicines.toggle(medicine);
     setFavoriteAnnouncement(
-      `${willBeStarred ? "Added" : "Removed"} ${item.title} ${willBeStarred ? "to" : "from"} favorites.`
+      `${willBeStarred ? "Added" : "Removed"} ${item.title} ${willBeStarred ? "to" : "from"} your starred list`
     );
   };
 
@@ -2240,54 +3214,50 @@ function MedicationPicker({
     if (!item) return null;
     const isStarred = starred.has(item.medicine);
     const ProductIcon = MEDICATION_FORM_ICONS[item.form];
+    const inList = listedMedicines.has(item.medicine);
     return (
       <div key={item.medicine} className="relative flex items-center">
         <ComboboxItem
+          showIndicator={false}
           value={item.medicine}
           data-medicine={item.medicine}
-          className="min-h-12 flex-1 gap-3 py-1.5 pr-30 pl-3 sm:pr-36"
+          className={cn(
+            popoverListItem,
+            popoverListItemWithAction,
+            "flex-1 gap-3"
+          )}
         >
           <ProductIcon
             aria-hidden="true"
             className="text-muted-foreground size-4 shrink-0"
           />
           <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-            <span className="w-full truncate text-sm font-medium">
+            <span className="w-full text-sm font-medium wrap-anywhere">
               {item.title}
             </span>
             {(item.detail ?? item.medicine) && (
-              <span className="text-muted-foreground w-full truncate text-xs">
+              <span className="text-muted-foreground w-full text-xs wrap-anywhere">
                 {item.detail ?? item.medicine}
               </span>
             )}
           </span>
+          {/* Badges at the row's end, before the star. */}
+          <span className="flex shrink-0 items-center gap-1">
+            {inList && (
+              <Badge variant="neutral" size="sm">
+                In list
+              </Badge>
+            )}
+            <Badge variant={SOURCE_BADGE_VARIANTS[item.source]} size="sm">
+              {item.source}
+            </Badge>
+          </span>
         </ComboboxItem>
-        <Badge
-          variant={SOURCE_BADGE_VARIANTS[item.source]}
-          size="sm"
-          className="pointer-events-none absolute end-10 sm:end-14"
-        >
-          {item.source}
-        </Badge>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`${isStarred ? "Remove" : "Add"} ${item.title} ${isStarred ? "from" : "to"} favorites`}
-          aria-pressed={isStarred}
-          className="absolute end-1"
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            toggleStar(item.medicine);
-          }}
-        >
-          <Star
-            aria-hidden="true"
-            className={cn("size-4", isStarred && "fill-current text-amber-500")}
-          />
-        </Button>
+        <StarButton
+          name={item.title}
+          starred={isStarred}
+          onToggle={() => toggleStar(item.medicine)}
+        />
       </div>
     );
   };
@@ -2357,15 +3327,24 @@ function MedicationPicker({
       >
         <ComboboxInput
           aria-label="Search medications to add"
-          aria-keyshortcuts={`${primaryModifier}+Shift+M Alt+F`}
+          aria-keyshortcuts={`${primaryModifier}+Shift+M ${STAR_SHORTCUT_ARIA}`}
           placeholder={
             !hasMedications
               ? "Add Medication"
               : !open
                 ? "Add another medication"
-                : selectedProductTypes.size
-                  ? "Type product name"
-                  : "Search medication or type / to filter by product type"
+                : selectedProductCategories.size
+                  ? `Search in ${MEDICATION_PRODUCT_CATEGORIES.filter(
+                      ({ productType, category }) =>
+                        selectedProductCategories.has(
+                          productCategoryKey(productType, category)
+                        )
+                    )
+                      .map(({ category }) => category)
+                      .join(", ")}`
+                  : selectedProductTypes.size
+                    ? `Search in ${[...selectedProductTypes].join(", ")}`
+                    : "Search medication or type / to filter by product type"
           }
           className={cn(
             "bg-muted-background/20 border-primary has-[[data-slot=input-group-control]:focus-visible]:border-primary has-[[data-slot=input-group-control]:focus-visible]:ring-primary/30 w-full shadow-sm",
@@ -2374,13 +3353,8 @@ function MedicationPicker({
           inputClassName="placeholder:text-muted-foreground"
           showTrigger={false}
           onKeyDown={(event) => {
-            // ⌥F / Alt+F stars the highlighted medicine.
-            if (
-              event.altKey &&
-              !event.ctrlKey &&
-              !event.metaKey &&
-              event.code === "KeyF"
-            ) {
+            // Ctrl+D / ⌘D stars the highlighted medicine.
+            if (isStarShortcut(event)) {
               event.preventDefault();
               const activeOptionId = event.currentTarget.getAttribute(
                 "aria-activedescendant"
@@ -2625,7 +3599,7 @@ function MedicationPicker({
         collisionBoundary={
           typeof document === "undefined" ? undefined : document.documentElement
         }
-        className="max-h-[min(34rem,calc(100dvh-5rem))] w-(--anchor-width) max-w-xl min-w-0 overflow-y-auto shadow-lg data-closed:animate-none data-closed:duration-0 data-open:animate-none data-open:duration-0"
+        className="flex max-h-[min(34rem,calc(100dvh-5rem))] w-(--anchor-width) max-w-2xl min-w-96 flex-col shadow-lg data-closed:animate-none data-closed:duration-0 data-open:animate-none data-open:duration-0 data-[chips=true]:min-w-96"
       >
         {!typeFiltersOpen &&
           categoryProductType &&
@@ -2713,7 +3687,7 @@ function MedicationPicker({
         )}
         <ComboboxList
           showScrollbar
-          className="max-h-[min(28rem,calc(100dvh-12rem))] overflow-y-auto p-2"
+          className={cn(popoverList, "max-h-96 min-h-0 flex-1")}
         >
           {(group, groupIndex) => (
             <ComboboxGroup
@@ -2750,7 +3724,19 @@ function MedicationPicker({
               : "No product types match your search."}
           </div>
         )}
-        {!typeFiltersOpen && matching.length === 0 && (
+        {offerCatalogSearch && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-primary mx-1 mb-1 justify-start"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => setSelectedSources(new Set(["Catalog"]))}
+          >
+            <Search data-icon="inline-start" />
+            Search catalog for “{search.trim()}”
+          </Button>
+        )}
+        {!typeFiltersOpen && matching.length === 0 && !productGroups.length && (
           <div
             className="text-muted-foreground border-t px-3 py-3 text-sm"
             role="status"
@@ -2758,6 +3744,7 @@ function MedicationPicker({
             No medicines match your search.
           </div>
         )}
+        {!typeFiltersOpen && <PickerKeyHints />}
         <div className="sr-only" role="status" aria-live="polite">
           {favoriteAnnouncement}
         </div>
@@ -3048,6 +4035,46 @@ function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
   const [optionsTarget, setOptionsTarget] =
     React.useState<MedicationOptionsTarget | null>(null);
   const optionsTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const [removeId, setRemoveId] = React.useState<string | null>(null);
+  const pickerRef = React.useRef<HTMLDivElement>(null);
+  const [noteOpen, setNoteOpen] = React.useState(false);
+  const noteRef = React.useRef<HTMLTextAreaElement>(null);
+  // A row left by a click keeps its empty note until the click ends, so the
+  // rows below don't move under the pointer.
+  const [heldNoteId, setHeldNoteId] = React.useState<string | null>(null);
+  const pointerDownRef = React.useRef(false);
+  const [typingElsewhere, setTypingElsewhere] = React.useState(false);
+  React.useEffect(() => {
+    const coarse = window.matchMedia("(pointer: coarse)");
+    const update = () => {
+      const el = document.activeElement;
+      setTypingElsewhere(
+        coarse.matches &&
+          el instanceof HTMLElement &&
+          (el.isContentEditable ||
+            el instanceof HTMLTextAreaElement ||
+            (el instanceof HTMLInputElement && el.type !== "checkbox")) &&
+          !pickerRef.current?.contains(el)
+      );
+    };
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", update);
+    return () => {
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("focusout", update);
+    };
+  }, []);
+  const activeIdRef = React.useRef(activeId);
+  React.useLayoutEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+  const activate = React.useCallback((medId: string | null) => {
+    const previous = activeIdRef.current;
+    if (pointerDownRef.current && previous && previous !== medId) {
+      setHeldNoteId(previous);
+    }
+    setActiveId(medId);
+  }, []);
 
   const updateMedication = React.useCallback(
     (medId: string, update: (m: MedicationRequest) => MedicationRequest) =>
@@ -3096,26 +4123,41 @@ function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
           doses: [...m.doses, { ...nextDose(m.doses.at(-1)), id }],
         }));
       },
-      removeDose: (medId, doseId) =>
+      removeDose: (medId, doseId) => {
+        // The options sheet stays open: on the line before, when its own goes.
+        setOptionsTarget((target) => {
+          if (target?.doseId !== doseId) return target;
+          const doses = medications.find((m) => m.id === medId)?.doses ?? [];
+          const at = doses.findIndex((d) => d.id === doseId);
+          const next = doses[at - 1] ?? doses[at + 1];
+          return next ? { medicationId: medId, doseId: next.id } : null;
+        });
         updateMedication(medId, (m) => ({
           ...m,
           doses: m.doses.filter((d) => d.id !== doseId),
-        })),
+        }));
+      },
       removeMedication: (medId) =>
         setMedications((prev) => prev.filter((m) => m.id !== medId)),
+      confirmRemoveMedication: setRemoveId,
       updateNote: (medId, note) =>
         updateMedication(medId, (m) => ({ ...m, note })),
       activeId,
+      heldNoteId,
       duplicateNotice,
-      setActiveId,
+      setActiveId: activate,
       instructionPicks,
       prnReasonPicks,
       durationFocusDoseId,
       focusDuration,
+      optionsDoseId: optionsTarget?.doseId ?? null,
     }),
     [
       updateMedication,
       setMedications,
+      medications,
+      activate,
+      heldNoteId,
       activeId,
       duplicateNotice,
       doseRowHeights,
@@ -3123,6 +4165,7 @@ function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
       instructionPicks,
       prnReasonPicks,
       durationFocusDoseId,
+      optionsTarget?.doseId,
     ]
   );
 
@@ -3144,23 +4187,39 @@ function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
       ) {
         return;
       }
-      setActiveId(null);
+      activate(null);
+    };
+    const pointerDown = () => {
+      pointerDownRef.current = true;
+    };
+    const pointerUp = () => {
+      pointerDownRef.current = false;
+      setTimeout(() => setHeldNoteId(null));
     };
     // Capture on window so this runs before popups react to the outside press.
+    window.addEventListener("pointerdown", pointerDown, true);
     window.addEventListener("pointerdown", handleOutside, true);
+    window.addEventListener("pointerup", pointerUp, true);
+    window.addEventListener("pointercancel", pointerUp, true);
     document.addEventListener("focusin", handleOutside);
     return () => {
+      window.removeEventListener("pointerdown", pointerDown, true);
       window.removeEventListener("pointerdown", handleOutside, true);
+      window.removeEventListener("pointerup", pointerUp, true);
+      window.removeEventListener("pointercancel", pointerUp, true);
       document.removeEventListener("focusin", handleOutside);
     };
-  }, []);
+  }, [activate]);
 
   const addMedicines = (
-    entries: { medicine: string; dose?: Partial<DoseLine> }[]
+    entries: { medicine: string; dose?: Partial<DoseLine> }[],
+    again = false
   ) => {
-    const existing = medications.find(
-      (medication) => medication.medicine === entries[0]?.medicine
-    );
+    const existing =
+      !again &&
+      medications.find(
+        (medication) => medication.medicine === entries[0]?.medicine
+      );
     if (existing) {
       setActiveId(existing.id);
       setFocusDose({ id: existing.doses[0].id });
@@ -3169,11 +4228,23 @@ function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
         token: uid(),
         visible: true,
       });
+      toast.info("Already in the list. Opened it.", {
+        id: `medication-duplicate-${existing.id}`,
+        action: {
+          label: "Add again",
+          // A separate order of the same medicine, added to the list as it
+          // is then.
+          onClick: () => addMedicines(entries, true),
+        },
+      });
       return;
     }
-    const created = entries.map(({ medicine, dose }) =>
-      createMedication(medicine, { doses: [createDose(dose)] })
-    );
+    const created = entries.map(({ medicine, dose }) => {
+      const medication = createMedication(medicine);
+      return dose
+        ? { ...medication, doses: [{ ...medication.doses[0], ...dose }] }
+        : medication;
+    });
     setMedications((prev) => [...prev, ...created]);
     setActiveId(created[0].id);
     setFocusDose({ id: created[0].doses[0].id });
@@ -3218,6 +4289,95 @@ function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
   }, [focusDose]);
 
   const activeRequester = REQUESTERS.find((r) => r.value === requester);
+  const removing = medications.find((m) => m.id === removeId);
+
+  const focusPicker = () =>
+    pickerRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+
+  /**
+   * Alt+↑/↓: the same field, and dose line, of the medicine above or below.
+   * Alt+Backspace (outside a text field) removes the medicine, after asking.
+   * Esc leaves the row for the add field.
+   */
+  const handleGridKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    const tbody = target.closest("tbody");
+    const grid = gridRef.current;
+    // Keys from popups (portaled, but bubbling through React) aren't the grid's.
+    if (!tbody || !grid || !grid.contains(target)) return false;
+    const medicationId = tbody.querySelector<HTMLElement>(
+      "[data-medication-row-id]"
+    )?.dataset.medicationRowId;
+    const editable =
+      target.isContentEditable ||
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLInputElement && target.type !== "checkbox");
+    if (
+      event.altKey &&
+      (event.key === "ArrowUp" || event.key === "ArrowDown")
+    ) {
+      const bodies = Array.from(grid.querySelectorAll("tbody"));
+      const next =
+        bodies[bodies.indexOf(tbody) + (event.key === "ArrowUp" ? -1 : 1)];
+      event.preventDefault();
+      if (!next) return true;
+      const cell = target.closest("td");
+      const inNote = !!cell?.hasAttribute("colspan");
+      const line = target.closest("[data-dose-row-id]");
+      const lineIndex = line
+        ? Array.prototype.indexOf.call(line.parentElement?.children, line)
+        : 0;
+      const nextId = next.querySelector<HTMLElement>("[data-medication-row-id]")
+        ?.dataset.medicationRowId;
+      if (nextId) activate(nextId);
+      // Wait for the row to become active, as its note shows only then.
+      requestAnimationFrame(() => {
+        const nextCell = inNote
+          ? next.querySelector("td[colspan]")
+          : (next.rows[0]?.cells[cell?.cellIndex ?? 0] ?? null);
+        const lines = nextCell?.querySelectorAll("[data-dose-row-id]");
+        const scope =
+          (lines?.length
+            ? lines[Math.min(lineIndex, lines.length - 1)]
+            : nextCell) ?? next;
+        const control =
+          scope.querySelector<HTMLElement>(
+            'textarea, input:not([type="hidden"]), button, [role="combobox"]'
+          ) ?? next.querySelector<HTMLElement>('input:not([type="hidden"])');
+        control?.focus();
+      });
+      return true;
+    }
+    if (event.altKey && event.key === "Backspace" && !editable) {
+      event.preventDefault();
+      if (medicationId) setRemoveId(medicationId);
+      return true;
+    }
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      target.getAttribute("aria-expanded") !== "true"
+    ) {
+      event.preventDefault();
+      activate(null);
+      focusPicker();
+      return true;
+    }
+    return false;
+  };
+
+  const showNote = () => {
+    setNoteOpen(true);
+    requestAnimationFrame(() => {
+      noteRef.current?.focus();
+      noteRef.current?.scrollIntoView({ block: "nearest" });
+    });
+  };
+  const noteButtonLabel = noteOpen
+    ? "Hide prescription note"
+    : requestNote
+      ? "Show prescription note"
+      : "Add prescription note";
 
   return (
     <MedicationGridContext.Provider value={actions}>
@@ -3238,20 +4398,14 @@ function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               aria-label="Medication history"
             >
-              <History />
+              <History data-icon="inline-start" />
               <span className="hidden sm:inline">Medication history</span>
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label="Template"
-            >
-              <ClipboardList />
-              <span className="hidden sm:inline">Template</span>
+            <Button type="button" variant="outline" aria-label="Templates">
+              <ClipboardList data-icon="inline-start" />
+              <span className="hidden sm:inline">Templates</span>
             </Button>
           </CardAction>
         </CardHeader>
@@ -3282,7 +4436,11 @@ function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
                   const medicationId = event.target.closest<HTMLElement>(
                     "[data-medication-row-id]"
                   )?.dataset.medicationRowId;
-                  if (medicationId) setActiveId(medicationId);
+                  if (medicationId) activate(medicationId);
+                }}
+                // Before the fields' own handlers, which take arrows and Esc.
+                onKeyDownCapture={(event) => {
+                  if (handleGridKeys(event)) event.stopPropagation();
                 }}
                 onKeyDown={(event) => {
                   if (
@@ -3316,7 +4474,7 @@ function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
                     medicationRow?.querySelector<HTMLElement>(
                       "[data-medication-row-id]"
                     )?.dataset.medicationRowId;
-                  if (medicationId) setActiveId(medicationId);
+                  if (medicationId) activate(medicationId);
                   if (cell?.hasAttribute("rowspan")) {
                     medicationRow
                       ?.querySelector<HTMLInputElement>("input")
@@ -3347,84 +4505,153 @@ function MedicationRequestGrid({ state }: { state: MedicationRequestState }) {
                   defaultExpanded={true}
                   className={gridClassName}
                   renderExpandedRow={(row) => (
-                    <div data-medication-row-id={row.original.id}>
-                      <NoteRow
-                        key={row.original.id}
-                        medication={row.original}
-                      />
-                    </div>
+                    <NoteRow key={row.original.id} medication={row.original} />
                   )}
                 />
               </div>
 
-              <div className="grid gap-4 md:grid-cols-[minmax(0,18rem)_1fr]">
-                <Field>
-                  <FieldLabel htmlFor="medication-requester">
-                    Requester for all entries
-                  </FieldLabel>
-                  <Select
-                    value={requester}
-                    onValueChange={(value) => value && setRequester(value)}
+              {/* The table's last row: the prescription note on the left,
+                  the requester for every entry on the right. */}
+              <div className="bg-soft-background -mt-4 flex flex-wrap items-center justify-between gap-2 rounded-b-md border border-t-0 p-2 @max-4xl:mt-0 @max-4xl:rounded-md @max-4xl:border-t">
+                <Button
+                  type="button"
+                  variant="tertiary"
+                  size="sm"
+                  aria-expanded={noteOpen}
+                  aria-controls="medication-request-note-field"
+                  className="relative"
+                  onClick={() => (noteOpen ? setNoteOpen(false) : showNote())}
+                >
+                  <NotebookPen data-icon="inline-start" />
+                  {noteButtonLabel}
+                  {!noteOpen && requestNote && (
+                    <>
+                      <Indicator
+                        tone="primary"
+                        size="sm"
+                        className="absolute end-1 top-1"
+                      />
+                      <span className="sr-only">Note added</span>
+                    </>
+                  )}
+                </Button>
+                <div className="flex min-w-0 items-center gap-1">
+                  <Label
+                    htmlFor="medication-requester"
+                    className="text-muted-foreground font-normal"
                   >
-                    <SelectTrigger id="medication-requester" className="w-full">
-                      <SelectValue>
-                        {activeRequester && (
-                          <>
-                            <Avatar size="sm">
-                              <AvatarFallback
-                                color={activeRequester.avatarColor}
-                              >
-                                {activeRequester.initials}
-                              </AvatarFallback>
-                            </Avatar>
-                            {activeRequester.name}
-                          </>
-                        )}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false}>
-                      {REQUESTERS.map((person) => (
-                        <SelectItem key={person.value} value={person.value}>
+                    Requester for all entries:
+                  </Label>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          id="medication-requester"
+                          type="button"
+                          variant="tertiary"
+                          size="sm"
+                          className="min-w-0"
+                          aria-label={`Requester for all entries: ${activeRequester?.name ?? "Select requester"}`}
+                        />
+                      }
+                    >
+                      {activeRequester ? (
+                        <>
                           <Avatar size="sm">
-                            <AvatarFallback color={person.avatarColor}>
-                              {person.initials}
+                            <AvatarFallback color={activeRequester.avatarColor}>
+                              {activeRequester.initials}
                             </AvatarFallback>
                           </Avatar>
-                          {person.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
+                          <span className="truncate font-medium">
+                            {activeRequester.name}
+                          </span>
+                        </>
+                      ) : (
+                        "Select requester"
+                      )}
+                      <ChevronDown
+                        aria-hidden="true"
+                        className="text-muted-foreground"
+                      />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuRadioGroup
+                        value={requester}
+                        onValueChange={(value: string) => setRequester(value)}
+                      >
+                        {REQUESTERS.map((person) => (
+                          <DropdownMenuRadioItem
+                            key={person.value}
+                            value={person.value}
+                            closeOnClick
+                          >
+                            <Avatar size="sm">
+                              <AvatarFallback color={person.avatarColor}>
+                                {person.initials}
+                              </AvatarFallback>
+                            </Avatar>
+                            {person.name}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </div>
+              {noteOpen && (
+                <Field id="medication-request-note-field">
                   <FieldLabel htmlFor="medication-request-note">
-                    Note
+                    Prescription note
                   </FieldLabel>
-                  <Input
+                  <Textarea
+                    ref={noteRef}
                     id="medication-request-note"
-                    placeholder="Add a note for the whole request"
+                    rows={3}
+                    className="bg-background max-h-80 scroll-mb-24"
+                    placeholder="Add any notes for this prescription..."
                     value={requestNote}
                     onChange={(e) => setRequestNote(e.target.value)}
                   />
                 </Field>
-              </div>
+              )}
             </>
           )}
           <div
+            ref={pickerRef}
             data-slot="medication-picker-sticky"
-            className="bg-card/95 sticky bottom-0 z-30 -mx-6 mt-auto border-t px-6 py-3 backdrop-blur"
+            className={cn(
+              "-mx-6 mt-auto px-6",
+              // Sticky once there's a list to scroll past, but not while a
+              // field elsewhere has a touch keyboard up.
+              medications.length > 0 &&
+                !typingElsewhere &&
+                "bg-card/95 sticky bottom-0 z-30 border-t py-3 backdrop-blur"
+            )}
           >
             {/* Remount when the list empties so the suggestions open again. */}
             <MedicationPicker
               key={medications.length === 0 ? "empty" : "filled"}
               defaultOpen={medications.length === 0}
               hasMedications={medications.length > 0}
+              listedMedicines={new Set(medications.map((m) => m.medicine))}
               starredMedicines={starredMedicines}
               onSelect={(medicine) => addMedicines([{ medicine }])}
             />
           </div>
         </CardContent>
       </Card>
+      <RemoveMedicationDialog
+        medication={removing}
+        onCancel={() => setRemoveId(null)}
+        onConfirm={(medicationId) => {
+          setRemoveId(null);
+          setOptionsTarget((target) =>
+            target?.medicationId === medicationId ? null : target
+          );
+          setMedications((prev) => prev.filter((m) => m.id !== medicationId));
+          requestAnimationFrame(focusPicker);
+        }}
+      />
       <MedicationOptionsSheet
         medications={medications}
         target={optionsTarget}

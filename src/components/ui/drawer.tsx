@@ -279,6 +279,123 @@ function DrawerSwipeHandle({
   );
 }
 
+/** Text entry: where the on-screen keyboard opens. */
+function isTextField(element: Element) {
+  if (element instanceof HTMLTextAreaElement) return true;
+  if (element instanceof HTMLInputElement) {
+    return !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/.test(
+      element.type
+    );
+  }
+  return element instanceof HTMLElement && element.isContentEditable;
+}
+
+/**
+ * The caret's line in editable text (a rich-text editor), which is what the
+ * user types into: revealing the top of a long note instead would scroll away
+ * from it, and the editor would scroll back. Undefined for other fields.
+ */
+function caretBox(field: Element) {
+  if (!(field instanceof HTMLElement) || !field.isContentEditable) return;
+  const selection = field.ownerDocument.getSelection();
+  if (!selection?.rangeCount || !field.contains(selection.anchorNode)) return;
+  const box = selection.getRangeAt(0).getBoundingClientRect();
+  if (box.height > 0) return box;
+  // A caret on an empty line has no box: use its line's.
+  const anchor = selection.anchorNode;
+  const line = anchor instanceof Element ? anchor : anchor?.parentElement;
+  return line && field.contains(line)
+    ? line.getBoundingClientRect()
+    : undefined;
+}
+
+// Room kept between a revealed field and the edge of its scroll area.
+const REVEAL_MARGIN = 12;
+// How long the page and the drawer stay still before a field is revealed.
+const REVEAL_SETTLE_MS = 120;
+// How long after the page resizes the drawer's own resizing still follows it.
+const KEYBOARD_RESIZE_MS = 1000;
+
+/**
+ * Keeps the focused field in view when the browser resizes the page for the
+ * on-screen keyboard (Android Chrome with `interactive-widget=resizes-content`,
+ * newer Chrome on iOS). Base UI's keyboard provider handles a keyboard that
+ * overlays the page; when the page shrinks instead it sees no overlap, and the
+ * shrunken drawer can leave the field below its scroll area. This scrolls only
+ * that scroll area, never the locked page.
+ */
+function useRevealFocusedField(popup: HTMLElement | null, enabled: boolean) {
+  React.useEffect(() => {
+    const win = popup?.ownerDocument.defaultView;
+    if (!popup || !enabled || !win) return;
+    const viewport = win.visualViewport;
+    let timer = 0;
+    let pageResizedAt = -Infinity;
+    // Once, after the keyboard and the drawer have settled: Android opens the
+    // keyboard in steps and the drawer's height follows over a few frames,
+    // and scrolling at each would shake the field up and down.
+    const reveal = () => {
+      win.clearTimeout(timer);
+      timer = win.setTimeout(() => {
+        const field = popup.ownerDocument.activeElement;
+        if (!field || !popup.contains(field) || !isTextField(field)) return;
+        // A keyboard overlaying the page is the keyboard provider's.
+        if (viewport && win.innerHeight - viewport.height > 64) return;
+        let scroller = field.parentElement;
+        while (
+          scroller &&
+          popup.contains(scroller) &&
+          !(
+            /(auto|scroll)/.test(getComputedStyle(scroller).overflowY) &&
+            scroller.scrollHeight > scroller.clientHeight
+          )
+        ) {
+          scroller = scroller.parentElement;
+        }
+        if (!scroller || !popup.contains(scroller)) return;
+        const area = scroller.getBoundingClientRect();
+        const top = Math.max(area.top, viewport?.offsetTop ?? 0);
+        const bottom = Math.min(
+          area.bottom,
+          viewport ? viewport.offsetTop + viewport.height : win.innerHeight
+        );
+        const box = caretBox(field) ?? field.getBoundingClientRect();
+        if (box.bottom > bottom) {
+          // A field taller than the room shows its top.
+          scroller.scrollTop += Math.min(
+            box.bottom - bottom + REVEAL_MARGIN,
+            box.top - top - REVEAL_MARGIN
+          );
+        } else if (box.top < top) {
+          scroller.scrollTop -= top - box.top + REVEAL_MARGIN;
+        }
+      }, REVEAL_SETTLE_MS);
+    };
+    const onPageResize = () => {
+      pageResizedAt = win.performance.now();
+      reveal();
+    };
+    viewport?.addEventListener("resize", onPageResize);
+    win.addEventListener("resize", onPageResize);
+    // The drawer settles to the smaller page after the resize (its height
+    // follows the viewport), moving the field again: wait for that too, or
+    // the field ends under the footer. Only then: a drawer resizing for its
+    // own content leaves the scroll where the user put it.
+    const observer = new ResizeObserver(() => {
+      if (win.performance.now() - pageResizedAt < KEYBOARD_RESIZE_MS) {
+        reveal();
+      }
+    });
+    observer.observe(popup);
+    return () => {
+      win.clearTimeout(timer);
+      observer.disconnect();
+      viewport?.removeEventListener("resize", onPageResize);
+      win.removeEventListener("resize", onPageResize);
+    };
+  }, [popup, enabled]);
+}
+
 // ---------------------------------------------------------------------------
 // DrawerContent — upstream Viewport + Popup + Content structure
 // Local additions: size prop, showSwipeHandle from context
@@ -305,8 +422,13 @@ function DrawerContent({
     repositionInputs,
   } = useDrawer();
   const insideDrawer = React.useContext(InsideDrawerContext);
+  const [popupElement, setPopupElement] = React.useState<HTMLDivElement | null>(
+    null
+  );
+  useRevealFocusedField(popupElement, repositionInputs);
   const setPopupRef = React.useCallback(
     (popup: HTMLDivElement | null) => {
+      setPopupElement(popup);
       if (initialFocus === undefined) focusDrawerSearchInput(popup);
       if (typeof ref === "function") return ref(popup);
       if (ref) ref.current = popup;

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { flushSync } from "react-dom";
 import {
   addMonths,
   differenceInCalendarDays,
@@ -15,8 +16,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  CircleMinus,
   ClipboardList,
+  Clock,
   History,
   ListFilter,
   MoreHorizontal,
@@ -65,6 +66,8 @@ import {
 } from "@/components/ui/empty";
 import {
   Field,
+  FieldDescription,
+  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -77,10 +80,21 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import { Item } from "@/components/ui/item";
-import { Label } from "@/components/ui/label";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@/components/ui/item";
+import {
+  drawerList,
+  drawerListGroup,
+  drawerListHeader,
+  popoverListLabel,
+} from "@/components/ui/popover-list-styles";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -88,20 +102,26 @@ import { cn } from "@/lib/utils";
 
 import {
   COMMAND_HEADING_CLASS,
-  LIST_HEADING_CLASS,
+  DatePresetList,
   OptionList,
 } from "../diagnosis/date-pickers";
 import { Highlight } from "../diagnosis/parts";
 import {
   ADMINISTRATION_METHODS,
+  authoredOnForDay,
+  authoredOnPresets,
   createMedication,
-  DAY_RANGE_PATTERN,
   DOSE_UNITS,
   type DoseLine,
   DURATION_UNITS,
   DURATIONS,
+  durationView,
   type FavoritePicks,
+  formatAuthoredOn,
+  formatBounds,
   formatDosage,
+  formatDoseRange,
+  frequencyOptions,
   INSTRUCTIONS,
   MEDICATION_FORM_ICONS,
   MEDICATION_INTENTS,
@@ -111,20 +131,33 @@ import {
   MEDICATION_SITES,
   MEDICATION_SOURCES,
   type MedicationCatalogItem,
+  matchDoseUnit,
   nextDose,
+  nextPeriodStart,
+  nextRangeStart,
+  nextRangeUnit,
   type MedicationProductType,
   type MedicationRequest,
   type MedicationRequestState,
   type MedicationSource,
+  parseBounds,
   parseDosage,
+  parseDoseRange,
+  parseDoseText,
   PICKER_ITEM_BY_MEDICINE,
   PRN_REASONS,
   PRN_SCHEDULE,
   productCategoryKey,
+  RANGE_UNITS,
+  type RangeUnit,
+  rangeDraftError,
   REQUESTERS,
   ROUTES,
   SCHEDULE_DESCRIPTIONS,
   SCHEDULE_VALUES,
+  shortDoseUnit,
+  stepRangeValue,
+  TYPED_DOSE_RANGE,
 } from "./model";
 
 type DoseTarget = { medId: string; doseId: string };
@@ -132,7 +165,7 @@ type DurationPanel = "list" | "custom" | "range" | "dates";
 
 /**
  * A new medicine or taper step walks through the drawers in the order a
- * prescription is written: dose, schedule, reason for SOS (SOS only), then
+ * prescription is written: dose, frequency, reason for SOS (SOS only), then
  * duration. Each step's Back returns to the one before.
  */
 type Guided = { guided?: boolean };
@@ -143,7 +176,7 @@ type DrawerState =
   | ({
       kind: "duration";
       panel: DurationPanel;
-      /** Picking a schedule chains on to the duration; Back returns to it. */
+      /** Picking a frequency chains on to the duration; Back returns to it. */
       fromSchedule?: boolean;
     } & Guided &
       DoseTarget)
@@ -151,6 +184,8 @@ type DrawerState =
   | ({ kind: "prn" } & Guided & DoseTarget)
   | ({ kind: "administration" } & DoseTarget)
   | { kind: "intent"; medId: string }
+  | { kind: "authored-on"; medId: string }
+  | { kind: "authored-on-calendar"; medId: string }
   | { kind: "medication-requester"; medId: string }
   | { kind: "requester" }
   | { kind: "filters" };
@@ -184,16 +219,12 @@ function medicineTitle(medicine: string) {
   return PICKER_ITEM_BY_MEDICINE.get(medicine)?.title ?? medicine;
 }
 
-function listSummary(items: string[], max = 2) {
-  return `${items.slice(0, max).join(", ")}${items.length > max ? ` +${items.length - max}` : ""}`;
-}
-
-function unitLabel(unit: string) {
-  return unit === "international unit" ? "IU" : unit;
-}
-
-function durationText(amount: number, unit: string) {
-  return `${amount} ${unit}${amount === 1 ? "" : "s"}`;
+/** "1 tablet", "10–12 mg", "5 mL": a dose as the card shows it. */
+function shortDosage(dosage: string) {
+  const { amount, unit } = parseDosage(dosage);
+  return [amount, unit && shortDoseUnit(amount, unit)]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** "3 tablets, 1-0-0, Day 1–3" for row names and chips. */
@@ -202,11 +233,11 @@ function describeDose(dose: DoseLine) {
     parseDosage(dose.dosage).amount ? dose.dosage : "no dose",
     dose.schedule
       ? `${dose.schedule} (${SCHEDULE_DESCRIPTIONS.get(dose.schedule) ?? ""})`
-      : "no schedule",
+      : "no frequency",
     dose.duration ?? "no duration",
     dose.instructions.join(", "),
-    dose.schedule === PRN_SCHEDULE && dose.prnReasons.length
-      ? `as needed for ${dose.prnReasons.join(", ")}`
+    dose.schedule === PRN_SCHEDULE && dose.prnReason
+      ? `as needed for ${dose.prnReason}`
       : "",
   ]
     .filter(Boolean)
@@ -252,12 +283,12 @@ function DoseSummary({ dose }: { dose: DoseLine }) {
   return (
     <>
       {parseDosage(dose.dosage).amount ? (
-        dose.dosage
+        shortDosage(dose.dosage)
       ) : (
         <Missing>No dose</Missing>
       )}
       {" · "}
-      {dose.schedule ?? <Missing>No schedule</Missing>}
+      {dose.schedule ?? <Missing>No frequency</Missing>}
       {" · "}
       {dose.duration ?? <Missing>No duration</Missing>}
     </>
@@ -331,12 +362,11 @@ function MobileRow({
                   <DoseSummary dose={dose} />
                 </span>
                 {(dose.instructions.length > 0 ||
-                  (dose.schedule === PRN_SCHEDULE &&
-                    dose.prnReasons.length > 0)) && (
+                  (dose.schedule === PRN_SCHEDULE && dose.prnReason)) && (
                   <span className="text-muted-foreground text-sm">
                     {[
-                      dose.schedule === PRN_SCHEDULE && dose.prnReasons.length
-                        ? `SOS for ${dose.prnReasons.join(", ")}`
+                      dose.schedule === PRN_SCHEDULE && dose.prnReason
+                        ? `Reason for SOS: ${dose.prnReason}`
                         : "",
                       dose.instructions.join(", "),
                     ]
@@ -367,50 +397,89 @@ function MobileRow({
 
 // ─── Focused card setting row ────────────────────────────────────────────────
 
+/**
+ * One field of the card: its label at the start, its value at the end,
+ * centred against each other; a long value wraps beside the label. A list
+ * value (instructions, route with site and method) sits under the label
+ * instead. Empty, it offers "Add".
+ */
 function SettingRow({
   id,
   label,
   value,
-  sub,
+  meaning,
+  below,
+  required = false,
   ariaLabel,
   onClick,
 }: {
   id: string;
-  label: React.ReactNode;
+  label: string;
   /** Leave empty for "Add". */
   value?: React.ReactNode;
-  sub?: string;
+  /** Muted after the value, on its line: "1-0-1  Twice a day". */
+  meaning?: string;
+  /** A value that lists several things, shown under the label. */
+  below?: React.ReactNode;
+  required?: boolean;
   ariaLabel?: string;
   onClick: () => void;
 }) {
+  const empty = !value && !below;
   return (
-    <button
-      type="button"
-      id={id}
-      aria-haspopup="dialog"
-      aria-label={ariaLabel}
-      onClick={onClick}
-      className="focus-visible:ring-ring/50 active:bg-muted/60 flex min-h-16 w-full items-center gap-3 border-t px-1 py-2 text-left outline-none focus-visible:ring-3"
+    <Item
+      asChild
+      size="sm"
+      className="active:bg-muted/60 min-h-12 flex-nowrap gap-3 rounded-none border-0 border-t px-1 py-2 text-left"
     >
-      <span className="text-muted-foreground w-24 shrink-0 text-sm">
-        {label}
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col items-end text-right">
-        <span className="text-base font-medium tabular-nums">
-          {value || (
-            <span className="text-muted-foreground font-normal">Add</span>
+      <button
+        type="button"
+        id={id}
+        aria-haspopup="dialog"
+        aria-label={ariaLabel}
+        onClick={onClick}
+      >
+        <ItemContent className="min-w-0 flex-row flex-wrap items-center gap-x-3 gap-y-1.5">
+          <ItemDescription className="line-clamp-none max-w-1/2 shrink-0 text-sm">
+            {label}
+            {required && (
+              <span className="text-destructive" aria-hidden="true">
+                {" "}
+                *
+              </span>
+            )}
+          </ItemDescription>
+          {(value || empty) && (
+            <ItemTitle className="line-clamp-none w-auto min-w-0 flex-1 text-end text-base tabular-nums">
+              {value ? (
+                <>
+                  <span>{value}</span>
+                  {meaning && (
+                    <span className="text-muted-foreground ms-2 inline-block text-sm font-normal">
+                      {meaning}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="text-muted-foreground font-normal">Add</span>
+              )}
+            </ItemTitle>
           )}
-        </span>
-        {sub && <span className="text-muted-foreground text-sm">{sub}</span>}
-      </span>
-      <ChevronRight
-        aria-hidden="true"
-        className="text-muted-foreground size-5"
-      />
-    </button>
+          {below && <div className="min-w-0 basis-full">{below}</div>}
+        </ItemContent>
+        <ChevronRight
+          aria-hidden="true"
+          className="text-muted-foreground size-5 shrink-0"
+        />
+      </button>
+    </Item>
   );
 }
 
+/**
+ * A drawer's title, 16px in, with the close button 8px from the end and
+ * centred on it, as every drawer of the form has (care_fe's drawer spacing).
+ */
 function DrawerHead({
   title,
   description,
@@ -423,14 +492,14 @@ function DrawerHead({
   backLabel?: string;
 }) {
   return (
-    <DrawerHeader className="pb-2">
+    <DrawerHeader className={drawerListHeader}>
       <div className="flex items-center gap-1">
         {onBack && (
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="-ml-2 no-underline"
+            className="-ms-2 no-underline"
             aria-label={backLabel}
             onClick={onBack}
           >
@@ -448,21 +517,32 @@ function DrawerHead({
 function NavRow({
   icon: Icon,
   label,
+  detail,
   onClick,
 }: {
   icon: typeof CalendarDays;
   label: string;
+  /** What the panel holds now, under the label. */
+  detail?: string;
   onClick: () => void;
 }) {
   return (
     <Button
       type="button"
       variant="ghost"
-      className="h-12 justify-start gap-3 px-3 text-base no-underline"
+      className="h-auto min-h-12 justify-start gap-3 px-2 py-2 text-base no-underline"
+      aria-label={detail ? `${label}: ${detail}` : undefined}
       onClick={onClick}
     >
       <Icon aria-hidden="true" className="size-5" />
-      {label}
+      <span className="flex min-w-0 flex-col items-start">
+        <span>{label}</span>
+        {detail && (
+          <span className="text-muted-foreground text-sm font-normal tabular-nums">
+            {detail}
+          </span>
+        )}
+      </span>
       <ChevronRight
         aria-hidden="true"
         className="text-muted-foreground ms-auto size-5"
@@ -471,27 +551,45 @@ function NavRow({
   );
 }
 
-/** Count, Done and Clear, in the desktop footer's order. Touch-sized. */
+/**
+ * The drawer's footer, in the desktop footer's order: what's picked (a count
+ * or a value), Clear, then Done. Touch-sized.
+ */
 function PickFooter({
   count,
+  status,
   onDone,
   onClear,
+  clearDisabled,
   doneLabel = "Done",
+  doneDisabled = false,
 }: {
   count?: number;
+  /** What's picked, for a single choice. */
+  status?: React.ReactNode;
   onDone: () => void;
   onClear?: () => void;
+  clearDisabled?: boolean;
   doneLabel?: string;
+  doneDisabled?: boolean;
 }) {
   return (
     <DrawerFooter className="flex-row items-center gap-2 border-t">
       <span
-        role={count === undefined ? undefined : "status"}
-        className="text-muted-foreground min-w-0 flex-1 truncate px-1 text-sm"
+        role={
+          count === undefined && status === undefined ? undefined : "status"
+        }
+        className="text-muted-foreground flex min-w-0 flex-1 items-center gap-1.5 px-1 text-sm"
       >
-        {count === undefined ? "" : `${count} selected`}
+        {count === undefined ? status : `${count} selected`}
       </span>
-      <Button type="button" size="lg" className="order-last" onClick={onDone}>
+      <Button
+        type="button"
+        size="lg"
+        className="order-last"
+        disabled={doneDisabled}
+        onClick={onDone}
+      >
         {doneLabel}
       </Button>
       {onClear && (
@@ -500,7 +598,7 @@ function PickFooter({
           variant="ghost"
           size="lg"
           focusableWhenDisabled
-          disabled={count === 0}
+          disabled={clearDisabled ?? count === 0}
           className="text-muted-foreground no-underline aria-disabled:pointer-events-none aria-disabled:opacity-50"
           onClick={onClear}
         >
@@ -511,7 +609,63 @@ function PickFooter({
   );
 }
 
-// ─── Multi-select with favourites (instructions, reasons for SOS) ────────────
+// ─── Picks with favourites (instructions, reason for SOS) ─────────────────────
+
+/** Starred, recently used, then the rest, each option once, matching `search`. */
+function favouriteGroups(
+  options: string[],
+  picks: FavoritePicks,
+  search: string,
+  allLabel: string
+) {
+  const { favorites, recents } = picks;
+  const matches = (item: string) => item.toLowerCase().includes(search);
+  const favoriteItems = favorites.filter(matches);
+  const recentItems = recents.filter(
+    (item) => !favorites.includes(item) && matches(item)
+  );
+  const listed = new Set([...favoriteItems, ...recentItems]);
+  return [
+    { heading: "Starred", items: favoriteItems },
+    { heading: "Recently used", items: recentItems },
+    {
+      heading: allLabel,
+      items: options.filter((o) => !listed.has(o) && matches(o)),
+    },
+  ].filter((group) => group.items.length > 0);
+}
+
+/** The search over a drawer's list: full width, 8px from the drawer's edges. */
+function DrawerSearch({
+  label,
+  value,
+  onChange,
+  autoFocus = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className="mx-auto w-full max-w-lg shrink-0 px-2 pb-2">
+      <InputGroup className="bg-background h-12">
+        <InputGroupAddon>
+          <Search aria-hidden="true" />
+        </InputGroupAddon>
+        <InputGroupInput
+          type="search"
+          className="text-base md:text-base"
+          placeholder={label}
+          aria-label={label}
+          autoFocus={autoFocus}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </InputGroup>
+    </div>
+  );
+}
 
 function MultiPick({
   title,
@@ -524,8 +678,6 @@ function MultiPick({
   searchLabel,
   emptyText,
   onDone,
-  doneLabel,
-  onBack,
 }: {
   title: string;
   description: string;
@@ -537,26 +689,15 @@ function MultiPick({
   searchLabel: string;
   emptyText: string;
   onDone: () => void;
-  doneLabel?: string;
-  onBack?: { label: string; run: () => void };
 }) {
   const [query, setQuery] = React.useState("");
-  const search = query.trim().toLowerCase();
-  const { favorites, toggleFavorite, recents, recordRecents } = picks;
-  const matches = (item: string) => item.toLowerCase().includes(search);
-  const favoriteItems = favorites.filter(matches);
-  const recentItems = recents.filter(
-    (item) => !favorites.includes(item) && matches(item)
+  const { favorites, toggleFavorite, recordRecents } = picks;
+  const groups = favouriteGroups(
+    options,
+    picks,
+    query.trim().toLowerCase(),
+    allLabel
   );
-  const listed = new Set([...favoriteItems, ...recentItems]);
-  const groups = [
-    { heading: "Favourites", items: favoriteItems },
-    { heading: "Recently used", items: recentItems },
-    {
-      heading: allLabel,
-      items: options.filter((o) => !listed.has(o) && matches(o)),
-    },
-  ].filter((group) => group.items.length > 0);
 
   const toggle = (item: string, checked: boolean) => {
     if (checked) recordRecents([item]);
@@ -565,26 +706,17 @@ function MultiPick({
 
   return (
     <>
-      <DrawerHead
-        title={title}
-        description={description}
-        backLabel={onBack?.label}
-        onBack={onBack?.run}
-      />
-      <div className="mx-auto w-full max-w-lg px-4 pb-2">
-        <Input
-          type="search"
-          className="bg-background h-12 text-base md:text-base"
-          placeholder={searchLabel}
-          aria-label={searchLabel}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </div>
-      <DrawerBody className="pt-0">
+      <DrawerHead title={title} description={description} />
+      <DrawerSearch label={searchLabel} value={query} onChange={setQuery} />
+      <DrawerBody className={cn(drawerList, "pt-0")}>
         {groups.map((group) => (
-          <div key={group.heading} role="group" aria-label={group.heading}>
-            <p className={LIST_HEADING_CLASS}>{group.heading}</p>
+          <div
+            key={group.heading}
+            role="group"
+            aria-label={group.heading}
+            className={drawerListGroup}
+          >
+            <p className={popoverListLabel}>{group.heading}</p>
             {group.items.map((item) => {
               const starred = favorites.includes(item);
               return (
@@ -592,7 +724,7 @@ function MultiPick({
                   <Item
                     asChild
                     size="sm"
-                    className="active:bg-muted min-h-12 flex-nowrap pr-14"
+                    className="active:bg-muted min-h-12 flex-nowrap px-2 pr-14"
                   >
                     <label>
                       <Checkbox
@@ -606,9 +738,9 @@ function MultiPick({
                     type="button"
                     variant="ghost"
                     size="icon-lg"
-                    aria-label={`${starred ? "Remove" : "Add"} ${item} ${starred ? "from" : "to"} favourites`}
+                    aria-label={`${starred ? "Unstar" : "Star"}: ${item}`}
                     aria-pressed={starred}
-                    className="absolute end-1 top-1/2 -translate-y-1/2 no-underline"
+                    className="absolute end-0 top-1/2 -translate-y-1/2 no-underline"
                     onClick={() => toggleFavorite(item)}
                   >
                     <Star
@@ -633,8 +765,85 @@ function MultiPick({
       <PickFooter
         count={value.length}
         onDone={onDone}
-        doneLabel={doneLabel}
         onClear={() => onChange([])}
+      />
+    </>
+  );
+}
+
+/**
+ * Reason for SOS: one choice, as FHIR's as_needed_for holds one. A pick
+ * moves on (the guided flow) or closes, as Frequency does.
+ */
+function ReasonPick({
+  description,
+  value,
+  picks,
+  onPick,
+  onClear,
+  onDone,
+  doneLabel,
+  onBack,
+}: {
+  description: string;
+  value: string | null;
+  picks: FavoritePicks;
+  onPick: (reason: string) => void;
+  onClear: () => void;
+  onDone: () => void;
+  doneLabel: string;
+  onBack?: { label: string; run: () => void };
+}) {
+  const [query, setQuery] = React.useState("");
+  const groups = favouriteGroups(
+    PRN_REASONS,
+    picks,
+    query.trim().toLowerCase(),
+    "All reasons"
+  );
+  return (
+    <>
+      <DrawerHead
+        title="Reason for SOS"
+        description={description}
+        backLabel={onBack?.label}
+        onBack={onBack?.run}
+      />
+      <DrawerSearch
+        label="Select when to give, e.g. pain"
+        value={query}
+        onChange={setQuery}
+      />
+      <DrawerBody className={cn(drawerList, "pt-0")}>
+        {groups.length > 0 ? (
+          <OptionList
+            label="Reason for SOS"
+            grouped
+            value={value ?? undefined}
+            options={groups.flatMap((group) =>
+              group.items.map((item, index) => ({
+                value: item,
+                label: item,
+                heading: index === 0 ? group.heading : undefined,
+              }))
+            )}
+            onSelect={(reason) => {
+              picks.recordRecents([reason]);
+              onPick(reason);
+            }}
+          />
+        ) : (
+          <p className="text-muted-foreground py-6 text-center text-sm">
+            No reasons match.
+          </p>
+        )}
+      </DrawerBody>
+      <PickFooter
+        status={value ?? "No reason picked"}
+        onClear={onClear}
+        clearDisabled={!value}
+        doneLabel={doneLabel}
+        onDone={onDone}
       />
     </>
   );
@@ -648,73 +857,251 @@ function DosagePanel({
   onChange,
   onDone,
   doneLabel = "Done",
+  onBack,
 }: {
   dose: DoseLine;
   description: string;
   onChange: (dosage: string) => void;
   onDone: () => void;
   doneLabel?: string;
+  onBack?: { label: string; run: () => void };
 }) {
-  const inputId = React.useId();
+  const idPrefix = React.useId();
   const { amount, unit } = parseDosage(dose.dosage);
-  const fraction = /^\d+\/[1-9]\d*$/.test(amount);
+  const savedRange = parseDoseRange(dose.dosage);
+  const [mode, setMode] = React.useState<"single" | "range">(
+    savedRange ? "range" : "single"
+  );
+  // "Other amount" as typed: "5 m" stays while a unit is being typed.
+  const [otherText, setOtherText] = React.useState<string | null>(null);
+  // A range is a draft until it holds: a reversed one stays here, unsaved.
+  const [min, setMin] = React.useState(savedRange?.min ?? "");
+  const [max, setMax] = React.useState(savedRange?.max ?? "");
+  const maxRef = React.useRef<HTMLInputElement>(null);
+  const reversed = min !== "" && max !== "" && Number(max) < Number(min);
+  const rangeValid = min !== "" && max !== "" && !reversed;
+  const single = mode === "single" ? amount : "";
+  const fraction = /^\d+\/[1-9]\d*$/.test(single);
+  const valid = mode === "single" ? !!amount && !savedRange : rangeValid;
+
+  // Until the range holds, the dose keeps one amount: the minimum.
+  const setRange = (nextMin: string, nextMax: string, nextUnit = unit) => {
+    setMin(nextMin);
+    setMax(nextMax);
+    if (
+      nextMin !== "" &&
+      nextMax !== "" &&
+      Number(nextMax) >= Number(nextMin)
+    ) {
+      onChange(formatDoseRange(nextMin, nextMax, nextUnit));
+    } else if (
+      // A reversed range stays a draft here; the saved dose waits for it.
+      !(nextMin !== "" && nextMax !== "") &&
+      (nextUnit !== unit || parseDoseRange(dose.dosage))
+    ) {
+      onChange(formatDosage(nextMin, nextUnit));
+    }
+  };
+
+  // Render the range now so the next key typed lands in the maximum.
+  const toRange = (nextMin: string, nextMax = "") => {
+    flushSync(() => {
+      setMode("range");
+      setOtherText(null);
+      setRange(nextMin, nextMax);
+    });
+    const input = maxRef.current;
+    input?.focus();
+    input?.setSelectionRange(input.value.length, input.value.length);
+  };
+
+  // Back to one amount keeps the minimum as last typed.
+  const toSingle = () => {
+    setMode("single");
+    onChange(formatDosage(min, unit));
+  };
+
+  const typeOther = (text: string) => {
+    const range = text.match(TYPED_DOSE_RANGE);
+    if (range) return toRange(range[1], range[2]);
+    const parsed = parseDoseText(text);
+    if (!parsed) return;
+    setOtherText(text);
+    onChange(
+      formatDosage(parsed.amount, matchDoseUnit(parsed.unitText) ?? unit)
+    );
+  };
+
+  const status =
+    mode === "range"
+      ? rangeValid
+        ? `${min}–${max} ${shortDoseUnit(max, unit)}`.trim()
+        : null
+      : amount && !savedRange
+        ? shortDosage(dose.dosage)
+        : null;
+
+  const unitList = (
+    <OptionList
+      label="Unit"
+      showLabel
+      value={unit || undefined}
+      options={DOSE_UNITS.map((option) => ({
+        value: option,
+        label: option,
+      }))}
+      onSelect={(next) =>
+        mode === "range"
+          ? setRange(min, max, next)
+          : onChange(formatDosage(amount, next))
+      }
+    />
+  );
+
   return (
     <>
-      <DrawerHead title="Dose" description={description} />
-      <DrawerBody className="flex flex-col gap-3 pt-0">
-        <div
-          role="group"
-          aria-label="Common amounts"
-          className="grid grid-cols-4 gap-2"
+      <DrawerHead
+        title="Dose"
+        description={description}
+        backLabel={onBack?.label}
+        onBack={onBack?.run}
+      />
+      <DrawerBody className="flex flex-col gap-4 pt-0">
+        <Tabs
+          value={mode}
+          onValueChange={(next) => {
+            if (next === mode) return;
+            if (next === "range") toRange(amount);
+            else toSingle();
+          }}
         >
-          {QUICK_AMOUNTS.map((option) => (
-            <Toggle
-              key={option.value}
-              type="button"
-              variant="outline"
-              size="lg"
-              className={cn(
-                "h-12 text-base tabular-nums",
-                chipPressedClassName
-              )}
-              aria-label={option.value === "1/2" ? "Half" : option.value}
-              pressed={amount === option.value}
-              onPressedChange={() => onChange(formatDosage(option.value, unit))}
+          <TabsList className="w-full">
+            <TabsTrigger value="single">Single dose</TabsTrigger>
+            <TabsTrigger value="range">Dose range</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {mode === "single" ? (
+          <>
+            <div
+              role="group"
+              aria-label="Common amounts"
+              className="grid grid-cols-4 gap-2"
             >
-              {option.label}
-            </Toggle>
-          ))}
-        </div>
-        <Field>
-          <FieldLabel htmlFor={inputId}>Other amount</FieldLabel>
-          <Input
-            id={inputId}
-            type="text"
-            inputMode="decimal"
-            enterKeyHint="done"
-            placeholder="e.g. 1.5 or 1/4"
-            className={cn(
-              "bg-background h-12 text-base tabular-nums md:text-base",
-              fraction && "diagonal-fractions"
+              {QUICK_AMOUNTS.map((option) => (
+                <Toggle
+                  key={option.value}
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  className={cn(
+                    "h-12 text-base tabular-nums",
+                    chipPressedClassName
+                  )}
+                  aria-label={option.value === "1/2" ? "Half" : option.value}
+                  pressed={single === option.value}
+                  onPressedChange={() => {
+                    setOtherText(null);
+                    onChange(formatDosage(option.value, unit));
+                  }}
+                >
+                  {option.label}
+                </Toggle>
+              ))}
+            </div>
+            <Field>
+              <FieldLabel htmlFor={`${idPrefix}-amount`}>
+                Other amount
+              </FieldLabel>
+              <Input
+                id={`${idPrefix}-amount`}
+                type="text"
+                inputMode="decimal"
+                enterKeyHint="done"
+                placeholder="e.g. 1.5, 1/4 or 5 ml"
+                className={cn(
+                  "bg-background h-12 text-base tabular-nums md:text-base",
+                  fraction && "diagonal-fractions"
+                )}
+                value={otherText ?? single}
+                onChange={(event) => typeOther(event.target.value)}
+                onBlur={() => setOtherText(null)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && valid) onDone();
+                }}
+              />
+              <FieldDescription>
+                Type 10-12 for a range of doses.
+              </FieldDescription>
+            </Field>
+          </>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <p className="text-muted-foreground text-sm">
+              Choose how much to give each time, such as 1–2 tablets. To change
+              the dose over time, add another dose instead.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <FieldLabel htmlFor={`${idPrefix}-min`}>
+                  Minimum dose
+                </FieldLabel>
+                <Input
+                  id={`${idPrefix}-min`}
+                  type="text"
+                  inputMode="decimal"
+                  enterKeyHint="next"
+                  placeholder="e.g. 1"
+                  className="bg-background h-12 text-base tabular-nums md:text-base"
+                  value={min}
+                  onChange={(event) =>
+                    setRange(event.target.value.replace(/[^0-9./]/g, ""), max)
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    maxRef.current?.focus();
+                  }}
+                />
+              </Field>
+              <Field data-invalid={reversed || undefined}>
+                <FieldLabel htmlFor={`${idPrefix}-max`}>
+                  Maximum dose
+                </FieldLabel>
+                <Input
+                  ref={maxRef}
+                  id={`${idPrefix}-max`}
+                  type="text"
+                  inputMode="decimal"
+                  enterKeyHint="done"
+                  placeholder="e.g. 2"
+                  disabled={min === ""}
+                  aria-invalid={reversed || undefined}
+                  aria-describedby={reversed ? `${idPrefix}-error` : undefined}
+                  className="bg-background h-12 text-base tabular-nums md:text-base"
+                  value={max}
+                  onChange={(event) =>
+                    setRange(min, event.target.value.replace(/[^0-9./]/g, ""))
+                  }
+                  onKeyDown={(event) => {
+                    // Backspace in an empty maximum: back to a single dose.
+                    if (event.key === "Backspace" && max === "") {
+                      event.preventDefault();
+                      toSingle();
+                      return;
+                    }
+                    if (event.key === "Enter" && rangeValid) onDone();
+                  }}
+                />
+              </Field>
+            </div>
+            {reversed && (
+              <FieldError id={`${idPrefix}-error`}>
+                The maximum dose can&apos;t be smaller than the minimum.
+              </FieldError>
             )}
-            value={amount}
-            onChange={(event) =>
-              onChange(
-                formatDosage(event.target.value.replace(/[^0-9./]/g, ""), unit)
-              )
-            }
-          />
-        </Field>
-        <OptionList
-          label="Unit"
-          showLabel
-          value={unit || undefined}
-          options={DOSE_UNITS.map((option) => ({
-            value: option,
-            label: option,
-          }))}
-          onSelect={(next) => onChange(formatDosage(amount, next))}
-        />
+          </div>
+        )}
+        {unitList}
       </DrawerBody>
       <DrawerFooter className="flex-row items-center gap-2 border-t">
         <span
@@ -724,14 +1111,14 @@ function DosagePanel({
             fraction && "diagonal-fractions"
           )}
         >
-          {amount ? (
-            formatDosage(amount, unitLabel(unit))
-          ) : (
-            <Missing>Pick an amount</Missing>
+          {status ?? (
+            <Missing>
+              {mode === "range" ? "Type both ends" : "Pick an amount"}
+            </Missing>
           )}
         </span>
         {/* No amount, no dose: nothing to confirm or carry on with yet. */}
-        <Button type="button" size="lg" disabled={!amount} onClick={onDone}>
+        <Button type="button" size="lg" disabled={!valid} onClick={onDone}>
           {doneLabel}
         </Button>
       </DrawerFooter>
@@ -745,10 +1132,7 @@ function initialDurationPanel(
   value: string | null,
   previous?: string | null
 ): DurationPanel {
-  return DAY_RANGE_PATTERN.test(value ?? "") ||
-    (!value && DAY_RANGE_PATTERN.test(previous ?? ""))
-    ? "range"
-    : "list";
+  return durationView(value, previous);
 }
 
 function DurationPanels({
@@ -762,53 +1146,64 @@ function DurationPanels({
 }: {
   panel: DurationPanel;
   value: string | null;
-  /** The prior dose's duration; a day range there makes this dose continue it. */
+  /** The prior dose's duration: a range or dates there make this dose continue it. */
   previousDuration?: string | null;
   description: string;
   onPanelChange: (panel: DurationPanel) => void;
-  /** Back from the list, e.g. to the schedule that chained here. */
+  /** Back from the list, e.g. to the frequency that chained here. */
   onBack?: { label: string; run: () => void };
   onPick: (duration: string | null) => void;
 }) {
   const idPrefix = React.useId();
-  const [customAmount, setCustomAmount] = React.useState(() => {
-    const match = value?.match(/^(\d+(?:\.\d+)?)\s/);
-    return match?.[1] ?? "";
-  });
-  const [customUnit, setCustomUnit] = React.useState(() => {
-    const unit = value?.match(/^\d+(?:\.\d+)?\s+([a-z]+?)s?$/i)?.[1];
-    return unit && DURATION_UNITS.includes(unit) ? unit : "day";
-  });
-  const [rangeStart, setRangeStart] = React.useState(() => {
-    const [, start = ""] = value?.match(DAY_RANGE_PATTERN) ?? [];
-    const previousEnd = previousDuration?.match(DAY_RANGE_PATTERN)?.[2];
-    return start || (previousEnd ? String(Number(previousEnd) + 1) : "");
-  });
-  const [rangeEnd, setRangeEnd] = React.useState(
-    () => value?.match(DAY_RANGE_PATTERN)?.[2] ?? ""
+  const bounds = parseBounds(value);
+  const [customAmount, setCustomAmount] = React.useState(() =>
+    bounds?.type === "duration" ? String(bounds.amount) : ""
   );
-  // Fixed dates: a course usually starts today, so the next tap sets the end.
-  const [dates, setDates] = React.useState<DateRange>(() => ({
-    from: startOfDay(new Date()),
-  }));
-  const [dateEdge, setDateEdge] = React.useState<"from" | "to">("to");
+  const [customUnit, setCustomUnit] = React.useState(() =>
+    bounds?.type === "duration" && DURATION_UNITS.includes(bounds.unit)
+      ? bounds.unit
+      : "day"
+  );
+  const [rangeUnit, setRangeUnit] = React.useState<RangeUnit>(() =>
+    bounds?.type === "range" ? bounds.unit : nextRangeUnit(previousDuration)
+  );
+  const [rangeStart, setRangeStart] = React.useState(() =>
+    bounds?.type === "range"
+      ? String(bounds.low)
+      : nextRangeStart(previousDuration)
+  );
+  const [rangeEnd, setRangeEnd] = React.useState(() =>
+    bounds?.type === "range" ? String(bounds.high) : ""
+  );
+  // Fixed dates: their own, else the day after the dose before's end, else
+  // today; the next tap sets the end.
+  const [dates, setDates] = React.useState<DateRange>(() =>
+    bounds?.type === "period"
+      ? { from: bounds.start, to: bounds.end }
+      : {
+          from: nextPeriodStart(previousDuration) ?? startOfDay(new Date()),
+        }
+  );
+  const [dateEdge, setDateEdge] = React.useState<"from" | "to">(() =>
+    bounds?.type === "period" ? "from" : "to"
+  );
   const [shownMonth, setShownMonth] = React.useState(() =>
-    startOfMonth(new Date())
+    startOfMonth(dates.from ?? new Date())
   );
 
   const amount = Number(customAmount);
   const customValid = customAmount !== "" && amount > 0;
   const start = Number(rangeStart);
   const end = Number(rangeEnd);
+  const rangeError = rangeDraftError(rangeStart, rangeEnd, rangeUnit);
   const rangeValid =
-    Number.isInteger(start) &&
-    Number.isInteger(end) &&
-    start >= 1 &&
-    end >= start &&
-    rangeEnd !== "";
+    rangeStart !== "" && rangeEnd !== "" && !rangeError && start >= 1;
+  const rangeLabel = rangeValid
+    ? formatBounds({ type: "range", low: start, high: end, unit: rangeUnit })
+    : null;
   const datesText =
     dates?.from && dates.to
-      ? `${format(dates.from, "d MMM")} – ${format(dates.to, "d MMM")}`
+      ? formatBounds({ type: "period", start: dates.from, end: dates.to })
       : null;
 
   const backToList = {
@@ -817,6 +1212,11 @@ function DurationPanels({
   };
 
   if (panel === "list") {
+    const presets = DURATIONS.includes(value ?? "")
+      ? DURATIONS
+      : bounds?.type === "duration" && value
+        ? [value, ...DURATIONS]
+        : DURATIONS;
     return (
       <>
         <DrawerHead
@@ -825,11 +1225,12 @@ function DurationPanels({
           backLabel={onBack?.label}
           onBack={onBack?.run}
         />
-        <DrawerBody className="flex flex-col gap-2 pt-0">
+        <DrawerBody className={cn(drawerList, "flex flex-col gap-1 pt-0")}>
           <OptionList
             label="Duration"
+            grouped
             value={value ?? undefined}
-            options={DURATIONS.map((option) => ({
+            options={presets.map((option) => ({
               value: option,
               label: option,
             }))}
@@ -844,28 +1245,36 @@ function DurationPanels({
           <NavRow
             icon={ArrowLeftRight}
             label="Range of days"
+            detail={bounds?.type === "range" ? (value ?? undefined) : undefined}
             onClick={() => onPanelChange("range")}
           />
           <NavRow
             icon={CalendarDays}
             label="Fixed start & end dates"
+            detail={
+              bounds?.type === "period" ? (value ?? undefined) : undefined
+            }
             onClick={() => onPanelChange("dates")}
           />
-          {value && (
-            <>
-              <Separator />
-              <Button
-                type="button"
-                variant="ghost"
-                className="text-destructive h-12 justify-start gap-3 px-3 text-base no-underline"
-                onClick={() => onPick(null)}
-              >
-                <CircleMinus aria-hidden="true" className="size-5" />
-                Clear duration
-              </Button>
-            </>
-          )}
         </DrawerBody>
+        <PickFooter
+          status={
+            <>
+              <Clock aria-hidden="true" className="size-4 shrink-0" />
+              <span
+                className={cn(
+                  "truncate tabular-nums",
+                  value && "text-foreground font-medium"
+                )}
+              >
+                {value ?? "No duration"}
+              </span>
+            </>
+          }
+          onClear={() => onPick(null)}
+          clearDisabled={!value}
+          onDone={() => onPick(value)}
+        />
       </>
     );
   }
@@ -873,11 +1282,11 @@ function DurationPanels({
   const setLabel =
     panel === "custom"
       ? customValid
-        ? `Set ${durationText(amount, customUnit)}`
+        ? `Set ${formatBounds({ type: "duration", amount, unit: customUnit })}`
         : "Set duration"
       : panel === "range"
-        ? rangeValid
-          ? `Set Day ${start}–${end}`
+        ? rangeLabel
+          ? `Set ${rangeLabel}`
           : "Set range"
         : datesText
           ? `Set ${datesText}`
@@ -890,10 +1299,20 @@ function DurationPanels({
         : !!datesText;
   const set = () => {
     if (!canSet) return;
-    if (panel === "custom") onPick(durationText(amount, customUnit));
-    else if (panel === "range") onPick(`Day ${start}–${end}`);
+    if (panel === "custom") {
+      onPick(formatBounds({ type: "duration", amount, unit: customUnit }));
+    } else if (panel === "range" && rangeLabel) onPick(rangeLabel);
     else if (datesText) onPick(datesText);
   };
+
+  /** ↑/↓ step a range number, as on desktop. */
+  const stepKeys =
+    (value: string, setValue: (next: string) => void, from = "") =>
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      setValue(stepRangeValue(value, event.key === "ArrowUp" ? 1 : -1, from));
+    };
 
   return (
     <>
@@ -917,13 +1336,13 @@ function DurationPanels({
               <Input
                 id={`${idPrefix}-amount`}
                 type="text"
-                inputMode="decimal"
+                inputMode="numeric"
                 enterKeyHint="done"
                 placeholder="e.g. 5"
                 className="bg-background h-12 text-base tabular-nums md:text-base"
                 value={customAmount}
                 onChange={(event) =>
-                  setCustomAmount(event.target.value.replace(/[^0-9.]/g, ""))
+                  setCustomAmount(event.target.value.replace(/\D/g, ""))
                 }
                 onKeyDown={(event) => {
                   if (event.key === "Enter") set();
@@ -953,45 +1372,87 @@ function DurationPanels({
           </>
         )}
         {panel === "range" && (
-          <div className="grid grid-cols-2 gap-3">
-            <Field>
-              <FieldLabel htmlFor={`${idPrefix}-from`}>From day</FieldLabel>
-              <Input
-                id={`${idPrefix}-from`}
-                type="number"
-                min="1"
-                inputMode="numeric"
-                enterKeyHint="next"
-                placeholder="e.g. 1"
-                className="bg-background h-12 text-base tabular-nums md:text-base"
-                value={rangeStart}
-                onChange={(event) => setRangeStart(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter") return;
-                  event.preventDefault();
-                  document.getElementById(`${idPrefix}-to`)?.focus();
-                }}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor={`${idPrefix}-to`}>To day</FieldLabel>
-              <Input
-                id={`${idPrefix}-to`}
-                type="number"
-                min={rangeStart || "1"}
-                inputMode="numeric"
-                enterKeyHint="done"
-                placeholder="e.g. 3"
-                className="bg-background h-12 text-base tabular-nums md:text-base"
-                value={rangeEnd}
-                onChange={(event) => setRangeEnd(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") set();
-                }}
-              />
-            </Field>
-            {previousDuration && DAY_RANGE_PATTERN.test(previousDuration) && (
-              <p className="text-muted-foreground col-span-2 text-sm">
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                data-invalid={rangeError?.field === "low" ? true : undefined}
+              >
+                <FieldLabel htmlFor={`${idPrefix}-from`}>
+                  From {rangeUnit}
+                </FieldLabel>
+                <Input
+                  id={`${idPrefix}-from`}
+                  type="text"
+                  inputMode="numeric"
+                  enterKeyHint="next"
+                  placeholder="e.g. 1"
+                  autoFocus={rangeStart === ""}
+                  aria-invalid={rangeError?.field === "low" || undefined}
+                  className="bg-background h-12 text-base tabular-nums md:text-base"
+                  value={rangeStart}
+                  onChange={(event) =>
+                    setRangeStart(event.target.value.replace(/\D/g, ""))
+                  }
+                  onKeyDown={(event) => {
+                    stepKeys(rangeStart, setRangeStart)(event);
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    document.getElementById(`${idPrefix}-to`)?.focus();
+                  }}
+                />
+              </Field>
+              <Field
+                data-invalid={rangeError?.field === "high" ? true : undefined}
+              >
+                <FieldLabel htmlFor={`${idPrefix}-to`}>
+                  To {rangeUnit}
+                </FieldLabel>
+                <Input
+                  id={`${idPrefix}-to`}
+                  type="text"
+                  inputMode="numeric"
+                  enterKeyHint="done"
+                  placeholder="e.g. 3"
+                  autoFocus={rangeStart !== ""}
+                  aria-invalid={rangeError?.field === "high" || undefined}
+                  className="bg-background h-12 text-base tabular-nums md:text-base"
+                  value={rangeEnd}
+                  onChange={(event) =>
+                    setRangeEnd(event.target.value.replace(/\D/g, ""))
+                  }
+                  onKeyDown={(event) => {
+                    stepKeys(rangeEnd, setRangeEnd, rangeStart)(event);
+                    if (event.key === "Enter") set();
+                  }}
+                />
+              </Field>
+            </div>
+            {rangeError && (
+              <FieldError role="alert">{rangeError.message}</FieldError>
+            )}
+            {/* Chips, not a list, so the keyboard doesn't cover the units. */}
+            <ToggleGroup
+              aria-label="Unit"
+              variant="outline"
+              spacing={1}
+              className="grid w-full grid-cols-4"
+              value={[rangeUnit]}
+              onValueChange={(next) => {
+                if (next[0]) setRangeUnit(next[0] as RangeUnit);
+              }}
+            >
+              {RANGE_UNITS.map((unit) => (
+                <ToggleGroupItem
+                  key={unit}
+                  value={unit}
+                  className={cn("h-12 text-base", chipPressedClassName)}
+                >
+                  {`${unit}s`}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            {previousDuration && (
+              <p className="text-muted-foreground text-sm">
                 The dose before runs {previousDuration}.
               </p>
             )}
@@ -1010,12 +1471,15 @@ function DurationPanels({
             onMonthChange={setShownMonth}
             onPick={(day) => {
               if (dateEdge === "from") {
-                // A start after the end clears the end, to pick it again.
-                setDates({
-                  from: day,
-                  to: dates.to && dates.to < day ? undefined : dates.to,
-                });
+                // A start after the end swaps them.
+                setDates(
+                  dates.to && dates.to < day
+                    ? { from: dates.to, to: day }
+                    : { from: day, to: dates.to }
+                );
                 setDateEdge("to");
+              } else if (dates.from && day < dates.from) {
+                setDates({ from: day, to: dates.from });
               } else {
                 setDates({ ...dates, to: day });
               }
@@ -1026,21 +1490,20 @@ function DurationPanels({
       {panel === "dates" ? (
         <DrawerFooter className="flex-row items-center gap-2 border-t">
           <div aria-live="polite" className="min-w-0 flex-1 px-1">
-            <p className="truncate text-base font-medium">
-              {datesText ??
-                (dates.from ? format(dates.from, "d MMM") : "Pick dates")}
-            </p>
-            <p className="text-muted-foreground truncate text-sm">
+            <p className="truncate text-base font-medium tabular-nums">
               {dates.from && dates.to
-                ? durationText(
-                    differenceInCalendarDays(dates.to, dates.from) + 1,
-                    "day"
-                  )
-                : "Now pick the end date"}
+                ? `${format(dates.from, "d MMM")} – ${format(dates.to, "d MMM")} · ${differenceInCalendarDays(dates.to, dates.from) + 1} ${
+                    differenceInCalendarDays(dates.to, dates.from) === 0
+                      ? "day"
+                      : "days"
+                  }`
+                : dates.from
+                  ? "Pick an end date"
+                  : "Pick a start date"}
             </p>
           </div>
           <Button type="button" size="lg" disabled={!canSet} onClick={set}>
-            Set
+            Apply
           </Button>
         </DrawerFooter>
       ) : (
@@ -1061,8 +1524,8 @@ const segmentClassName =
 /**
  * Mobile start–end picker, laid out like Diagnosis's date panel (after
  * care_fe): the two dates on top, month controls with touch-sized buttons,
- * and a full-width calendar so each day is a large target. A course runs
- * forward, so days before today (or before the start) can't be picked.
+ * and a full-width calendar so each day is a large target. Past days can be
+ * picked: a course entered late, or continuing an earlier dose's dates.
  */
 function DateRangeFields({
   dates,
@@ -1081,7 +1544,6 @@ function DateRangeFields({
 }) {
   const today = startOfDay(new Date());
   const thisMonth = startOfMonth(today);
-  const earliest = edge === "to" && dates.from ? dates.from : today;
   return (
     <div className="flex flex-col gap-2">
       <ToggleGroup
@@ -1135,7 +1597,6 @@ function DateRangeFields({
           variant="ghost"
           size="icon"
           aria-label="Previous month"
-          disabled={month <= thisMonth}
           onClick={() => onMonthChange(addMonths(month, -1))}
         >
           <ChevronLeft aria-hidden="true" />
@@ -1157,14 +1618,160 @@ function DateRangeFields({
         onSelect={(_, day) => onPick(day)}
         month={month}
         onMonthChange={onMonthChange}
-        disabled={{ before: earliest }}
-        startMonth={thisMonth}
         fixedWeeks
         hideNavigation
         classNames={{ month_caption: "hidden", root: "w-full" }}
         className="bg-transparent p-0"
       />
     </div>
+  );
+}
+
+/**
+ * Authored on's "Other date": one day on a calendar, today at the latest, as
+ * a prescription can't be dated ahead.
+ */
+function AuthoredOnCalendar({
+  value,
+  onApply,
+}: {
+  value: string;
+  onApply: (day: string) => void;
+}) {
+  const today = startOfDay(new Date());
+  const [picked, setPicked] = React.useState(() => startOfDay(new Date(value)));
+  const [month, setMonth] = React.useState(() => startOfMonth(picked));
+  return (
+    <>
+      <DrawerBody className="flex flex-col gap-2 pt-0">
+        <div className="flex items-center">
+          <p className="min-w-0 flex-1 truncate px-1 text-base font-medium">
+            {format(month, "MMMM yyyy")}
+          </p>
+          {!isSameMonth(month, today) && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="px-3"
+              onClick={() => setMonth(startOfMonth(today))}
+            >
+              Today
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Previous month"
+            onClick={() => setMonth(addMonths(month, -1))}
+          >
+            <ChevronLeft aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Next month"
+            disabled={isSameMonth(month, today)}
+            onClick={() => setMonth(addMonths(month, 1))}
+          >
+            <ChevronRight aria-hidden="true" />
+          </Button>
+        </div>
+        <Calendar
+          mode="single"
+          required
+          selected={picked}
+          onSelect={(day) => day && setPicked(day)}
+          month={month}
+          onMonthChange={setMonth}
+          disabled={{ after: today }}
+          endMonth={today}
+          fixedWeeks
+          hideNavigation
+          classNames={{ month_caption: "hidden", root: "w-full" }}
+          className="bg-transparent p-0"
+        />
+      </DrawerBody>
+      <DrawerFooter className="flex-row items-center gap-2 border-t">
+        <p className="min-w-0 flex-1 truncate px-1 text-base font-medium">
+          {format(picked, "d MMM yyyy")}
+        </p>
+        <Button
+          type="button"
+          size="lg"
+          onClick={() => onApply(format(picked, "yyyy-MM-dd"))}
+        >
+          Apply
+        </Button>
+      </DrawerFooter>
+    </>
+  );
+}
+
+/** Frequency: the patterns in groups, or what a search finds and generates. */
+function FrequencyPanel({
+  value,
+  description,
+  onBack,
+  onPick,
+}: {
+  value: string | null;
+  description: string;
+  onBack?: () => void;
+  onPick: (frequency: string) => void;
+}) {
+  const [query, setQuery] = React.useState("");
+  const search = query.trim();
+  const options = search
+    ? frequencyOptions(search, null).map((option) => ({
+        value: option,
+        label: option,
+        meaning: SCHEDULE_DESCRIPTIONS.get(option),
+      }))
+    : SCHEDULE_VALUES.map((option, index) => ({
+        value: option,
+        label: option,
+        meaning: SCHEDULE_DESCRIPTIONS.get(option),
+        heading:
+          index === 0
+            ? "Morning – noon – night"
+            : !option.includes("-") && SCHEDULE_VALUES[index - 1]?.includes("-")
+              ? "Other frequencies"
+              : undefined,
+      }));
+  return (
+    <>
+      <DrawerHead
+        title="Frequency"
+        description={description}
+        backLabel="Back to dose"
+        onBack={onBack}
+      />
+      <DrawerSearch
+        label="Type eg. 1-0-1, SOS, Q6H"
+        value={query}
+        onChange={setQuery}
+      />
+      <DrawerBody className={cn(drawerList, "pt-0")}>
+        {options.length > 0 ? (
+          <OptionList
+            label="Frequency"
+            grouped
+            value={value ?? undefined}
+            options={options}
+            onSelect={onPick}
+          />
+        ) : (
+          <p
+            role="status"
+            className="text-muted-foreground py-6 text-center text-sm"
+          >
+            No frequency found
+          </p>
+        )}
+      </DrawerBody>
+    </>
   );
 }
 
@@ -1200,6 +1807,12 @@ function filterSummary({ sources, types, categories }: MedicineFilters) {
   ].join(" · ");
 }
 
+/**
+ * The search's groups. With no source picked, as care_fe: starred, recently
+ * used, then every product (the inventory: every source but the catalog);
+ * when a search matches no product, the catalog's matches follow. A picked
+ * source lists its own medicines.
+ */
 function medicineGroups({
   search,
   filters: { sources, types, categories },
@@ -1222,25 +1835,39 @@ function medicineGroups({
           .includes(query))
   );
   if (sources.size) {
-    return [...sources].map((source) => ({
-      heading: source,
-      items: matching.filter((item) => item.source === source),
-    }));
+    return {
+      catalogOffer: false,
+      groups: [...sources].map((source) => ({
+        heading: source,
+        items: matching.filter((item) => item.source === source),
+      })),
+    };
   }
-  if (types.size) return [{ heading: "Products", items: matching }];
   const featured = matching.filter((item) => starred.has(item.medicine));
-  const frequent = matching.filter(
+  const recent = matching.filter(
     (item) => item.frequent && !starred.has(item.medicine)
   );
-  const shown = new Set([...featured, ...frequent]);
-  return [
-    { heading: "Personal + your starred list", items: featured },
-    { heading: "Frequently used", items: frequent },
-    {
-      heading: "All medications",
-      items: query ? matching.filter((item) => !shown.has(item)) : [],
-    },
-  ];
+  const shown = new Set([...featured, ...recent]);
+  const products = matching.filter(
+    (item) => item.source !== "Catalog" && !shown.has(item)
+  );
+  const catalog = matching.filter(
+    (item) => item.source === "Catalog" && !shown.has(item)
+  );
+  const anyProduct = matching.some((item) => item.source !== "Catalog");
+  return {
+    // A product matched: the catalog is a search away, not listed.
+    catalogOffer: !!query && anyProduct && catalog.length > 0,
+    groups: [
+      { heading: "Your starred list", items: featured },
+      { heading: "Recently used", items: recent },
+      { heading: "All products", items: products },
+      {
+        heading: "No products match · from catalog",
+        items: query && !anyProduct ? catalog : [],
+      },
+    ],
+  };
 }
 
 const SOURCE_FILTERS = MEDICATION_SOURCES.filter(
@@ -1407,7 +2034,7 @@ function SearchResult({
           className="text-muted-foreground size-5 shrink-0"
         />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-base">
+          <span className="text-base wrap-anywhere">
             <Highlight text={item.title} query={query} />
           </span>
           <span className="text-muted-foreground flex items-center gap-1.5 text-sm">
@@ -1427,7 +2054,7 @@ function SearchResult({
         type="button"
         variant="ghost"
         size="icon-lg"
-        aria-label={`${starred ? "Remove" : "Add"} ${item.title} ${starred ? "from" : "to"} favourites`}
+        aria-label={`${starred ? "Unstar" : "Star"}: ${item.title}`}
         aria-pressed={starred}
         className="absolute end-1 top-1/2 -translate-y-1/2 no-underline"
         onPointerDown={(event) => event.preventDefault()}
@@ -1490,6 +2117,8 @@ export function MedicationRequestMobile({
   const [drawerKey, setDrawerKey] = React.useState(0);
   const [flashId, setFlashId] = React.useState<string | null>(null);
   const [announcement, setAnnouncement] = React.useState("");
+  // A field on the list page has the keyboard: the add bar steps aside.
+  const [typingElsewhere, setTypingElsewhere] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [savedValue, setSavedValue] = React.useState<
     MedicationRequest[] | null
@@ -1539,7 +2168,8 @@ export function MedicationRequestMobile({
     }));
 
   const addDose = (medication: MedicationRequest) => {
-    // The new step copies the last one, then asks for its amount at once.
+    // The new dose keeps the last one's unit, instructions and route, then
+    // walks dose, frequency (and reason for SOS) and duration at once.
     const dose = nextDose(medication.doses.at(-1));
     updateMedication(medication.id, (m) => ({
       ...m,
@@ -1567,8 +2197,11 @@ export function MedicationRequestMobile({
     }));
     if (focusDoseId === doseId || !focusDoseId) setFocusDoseId(neighbour.id);
     const title = medicineTitle(medication.medicine);
+    // One toast a medicine: a later removal replaces it, and Undo puts back
+    // the last dose removed. It stays long enough to fix another dose first.
     toast(`Removed dose ${index + 1} of ${title}`, {
-      id: `medication-dose-removed-${doseId}`,
+      id: `medication-dose-removed-${medication.id}`,
+      duration: 10_000,
       action: {
         label: "Undo",
         onClick: () => {
@@ -1585,6 +2218,9 @@ export function MedicationRequestMobile({
                 }
           );
           setFocusDoseId(doseId);
+          toast(`Restored dose ${index + 1}`, {
+            id: `medication-dose-removed-${medication.id}`,
+          });
           announce(`Restored dose ${index + 1}.`);
         },
       },
@@ -1662,7 +2298,7 @@ export function MedicationRequestMobile({
 
   // ─── Search ─────────────────────────────────────────────────────────────
   const search = query.trim();
-  const groups = medicineGroups({
+  const { groups, catalogOffer } = medicineGroups({
     search,
     filters,
     starred: starredMedicines.starred,
@@ -1679,12 +2315,19 @@ export function MedicationRequestMobile({
     }
   };
 
-  const pickMedicine = (medicine: string) => {
+  const pickMedicine = (medicine: string, again = false) => {
     closeSearch(true);
     const existing = medications.find((m) => m.medicine === medicine);
-    if (existing) {
+    if (existing && !again) {
       openCard(existing.id);
-      toast("Already in the list. Opened it.");
+      toast("Already in the list. Opened it.", {
+        id: "medication-already-listed",
+        // A second order of the same medicine, e.g. a different strength.
+        action: {
+          label: "Add again",
+          onClick: () => pickMedicine(medicine, true),
+        },
+      });
       return;
     }
     const created = createMedication(medicine);
@@ -1710,7 +2353,7 @@ export function MedicationRequestMobile({
     const willStar = !starredMedicines.starred.has(item.medicine);
     starredMedicines.toggle(item.medicine);
     announce(
-      `${willStar ? "Added" : "Removed"} ${item.title} ${willStar ? "to" : "from"} favourites.`
+      `${willStar ? "Added" : "Removed"} ${item.title} ${willStar ? "to" : "from"} your starred list`
     );
   };
 
@@ -1826,6 +2469,92 @@ export function MedicationRequestMobile({
       );
     }
 
+    if (drawer.kind === "authored-on") {
+      const day = medication.authoredOn.slice(0, 10);
+      const presets = authoredOnPresets();
+      const isPreset = presets.some((preset) => preset.value === day);
+      const pick = (next: string) => {
+        updateMedication(medication.id, (m) => ({
+          ...m,
+          authoredOn: authoredOnForDay(next, m.authoredOn),
+        }));
+        announce(
+          `Authored on ${format(new Date(`${next}T00:00`), "d MMM yyyy")}`
+        );
+        closeDrawer();
+      };
+      const todayISO = format(new Date(), "yyyy-MM-dd");
+      return (
+        <>
+          <DrawerHead title="Authored on" description={title} />
+          <DrawerBody className="pt-0">
+            <DatePresetList
+              title="Authored on"
+              options={[
+                // A date that isn't a quick pick is listed first, as it is.
+                ...(isPreset
+                  ? []
+                  : [
+                      {
+                        label: "Current date",
+                        value: day,
+                        detail: formatAuthoredOn(medication.authoredOn),
+                      },
+                    ]),
+                ...presets,
+              ]}
+              value={day}
+              validate={(next) =>
+                next > todayISO
+                  ? "A prescription can't be dated in the future"
+                  : null
+              }
+              detailFor={(next) =>
+                format(new Date(`${next}T00:00`), "d MMM yyyy")
+              }
+              max={todayISO}
+              rangeHint="Up to today."
+              onPick={pick}
+              onOther={() =>
+                setDrawer({
+                  kind: "authored-on-calendar",
+                  medId: medication.id,
+                })
+              }
+            />
+          </DrawerBody>
+        </>
+      );
+    }
+
+    if (drawer.kind === "authored-on-calendar") {
+      return (
+        <>
+          <DrawerHead
+            title="Authored on"
+            description={title}
+            backLabel="Back to quick picks"
+            onBack={() =>
+              setDrawer({ kind: "authored-on", medId: medication.id })
+            }
+          />
+          <AuthoredOnCalendar
+            value={medication.authoredOn}
+            onApply={(next) => {
+              updateMedication(medication.id, (m) => ({
+                ...m,
+                authoredOn: authoredOnForDay(next, m.authoredOn),
+              }));
+              announce(
+                `Authored on ${format(new Date(`${next}T00:00`), "d MMM yyyy")}`
+              );
+              closeDrawer();
+            }}
+          />
+        </>
+      );
+    }
+
     if (drawer.kind === "medication-requester") {
       return (
         <>
@@ -1895,58 +2624,40 @@ export function MedicationRequestMobile({
 
     if (drawer.kind === "schedule") {
       return (
-        <>
-          <DrawerHead
-            title="Schedule"
-            description={description}
-            backLabel="Back to dose"
-            onBack={
-              drawer.guided
-                ? () => setDrawer({ ...target, kind: "dosage", guided: true })
-                : undefined
+        <FrequencyPanel
+          key={drawerKey}
+          value={dose.schedule}
+          description={description}
+          onBack={
+            drawer.guided
+              ? () => setDrawer({ ...target, kind: "dosage", guided: true })
+              : undefined
+          }
+          onPick={(schedule) => {
+            updateDose(medication.id, dose.id, {
+              schedule,
+              ...(schedule !== PRN_SCHEDULE && { prnReason: null }),
+            });
+            announce(
+              `Frequency ${schedule}, ${SCHEDULE_DESCRIPTIONS.get(schedule) ?? ""}`
+            );
+            if (drawer.guided) {
+              // SOS needs its reason before the duration.
+              if (schedule === PRN_SCHEDULE) {
+                setDrawer({ ...target, kind: "prn", guided: true });
+              } else {
+                toDuration({ guided: true });
+              }
+            } else if (schedule === PRN_SCHEDULE && !dose.prnReason) {
+              setDrawer({ ...target, kind: "prn" });
+            } else if (!dose.duration) {
+              // As in the grid, a frequency leads on to the duration.
+              toDuration({ fromSchedule: true });
+            } else {
+              closeDrawer();
             }
-          />
-          <DrawerBody className="pt-0">
-            <OptionList
-              label="Schedule"
-              value={dose.schedule ?? undefined}
-              options={SCHEDULE_VALUES.map((value, index) => ({
-                value,
-                label: value,
-                meaning: SCHEDULE_DESCRIPTIONS.get(value),
-                heading:
-                  index === 0
-                    ? "Morning – noon – night"
-                    : !value.includes("-") &&
-                        SCHEDULE_VALUES[index - 1]?.includes("-")
-                      ? "Other schedules"
-                      : undefined,
-              }))}
-              onSelect={(schedule) => {
-                updateDose(medication.id, dose.id, {
-                  schedule,
-                  ...(schedule !== PRN_SCHEDULE && { prnReasons: [] }),
-                });
-                announce(
-                  `Schedule ${schedule}, ${SCHEDULE_DESCRIPTIONS.get(schedule) ?? ""}`
-                );
-                if (drawer.guided) {
-                  // SOS needs its reason before the duration.
-                  if (schedule === PRN_SCHEDULE) {
-                    setDrawer({ ...target, kind: "prn", guided: true });
-                  } else {
-                    toDuration({ guided: true });
-                  }
-                } else if (!dose.duration) {
-                  // As in the grid, a schedule leads on to the duration.
-                  toDuration({ fromSchedule: true });
-                } else {
-                  closeDrawer();
-                }
-              }}
-            />
-          </DrawerBody>
-        </>
+          }}
+        />
       );
     }
 
@@ -1968,7 +2679,7 @@ export function MedicationRequestMobile({
                 }
               : drawer.guided || drawer.fromSchedule
                 ? {
-                    label: "Back to schedule",
+                    label: "Back to frequency",
                     run: () =>
                       setDrawer({
                         ...target,
@@ -1987,37 +2698,55 @@ export function MedicationRequestMobile({
       );
     }
 
-    if (drawer.kind === "instructions" || drawer.kind === "prn") {
-      const prn = drawer.kind === "prn";
+    if (drawer.kind === "prn") {
+      const guided = drawer.guided;
+      return (
+        <ReasonPick
+          key={drawerKey}
+          description={description}
+          value={dose.prnReason}
+          picks={prnReasonPicks}
+          onPick={(prnReason) => {
+            updateDose(medication.id, dose.id, { prnReason });
+            announce(`Reason for SOS ${prnReason}`);
+            // A pick moves on, as a frequency does.
+            if (guided) toDuration({ guided: true });
+            else closeDrawer();
+          }}
+          onClear={() =>
+            updateDose(medication.id, dose.id, { prnReason: null })
+          }
+          doneLabel={guided ? "Next" : "Done"}
+          onDone={() => (guided ? toDuration({ guided: true }) : closeDrawer())}
+          onBack={
+            guided
+              ? {
+                  label: "Back to frequency",
+                  run: () =>
+                    setDrawer({ ...target, kind: "schedule", guided: true }),
+                }
+              : undefined
+          }
+        />
+      );
+    }
+
+    if (drawer.kind === "instructions") {
       return (
         <MultiPick
           key={drawerKey}
-          title={prn ? "Reason for SOS" : "Instructions"}
+          title="Instructions"
           description={description}
-          value={prn ? dose.prnReasons : dose.instructions}
-          onChange={(next) =>
-            updateDose(
-              medication.id,
-              dose.id,
-              prn ? { prnReasons: next } : { instructions: next }
-            )
+          value={dose.instructions}
+          onChange={(instructions) =>
+            updateDose(medication.id, dose.id, { instructions })
           }
-          options={prn ? PRN_REASONS : INSTRUCTIONS}
-          picks={prn ? prnReasonPicks : instructionPicks}
-          allLabel={prn ? "All reasons" : "All instructions"}
-          searchLabel={prn ? "Search reasons for SOS" : "Search instructions"}
-          emptyText={prn ? "No reasons match." : "No instructions match."}
-          {...(drawer.kind === "prn" && drawer.guided
-            ? {
-                doneLabel: "Next",
-                onDone: () => toDuration({ guided: true }),
-                onBack: {
-                  label: "Back to schedule",
-                  run: () =>
-                    setDrawer({ ...target, kind: "schedule", guided: true }),
-                },
-              }
-            : { onDone: closeDrawer })}
+          options={INSTRUCTIONS}
+          picks={instructionPicks}
+          allLabel="All instructions"
+          searchLabel="Search instructions"
+          emptyText="No instructions match."
+          onDone={closeDrawer}
         />
       );
     }
@@ -2066,12 +2795,15 @@ export function MedicationRequestMobile({
   const tallDrawer =
     drawer?.kind === "instructions" ||
     drawer?.kind === "prn" ||
+    drawer?.kind === "schedule" ||
     drawer?.kind === "administration" ||
     drawer?.kind === "dosage";
 
   // One search per surface: pinned to the bottom, or taking over that surface.
   const renderSearch = (where: "list" | "card") => {
     const active = searchIn === where;
+    // The card adds from its footer; its search only shows once opened.
+    if (where === "card" && !active) return null;
     return (
       <Command
         shouldFilter={false}
@@ -2086,18 +2818,23 @@ export function MedicationRequestMobile({
           // under its scroll area instead, so the drawer's keyboard handling
           // centres a focused field in space the search doesn't cover.
           !active &&
-            (where === "list"
-              ? "absolute inset-x-0 bottom-0 shadow-[0_-6px_16px_-10px_rgb(0_0_0/0.15)]"
-              : // Command fills a drawer by default; this one is just a bar.
-                "relative in-data-[slot=drawer-content]:flex-none")
+            "absolute inset-x-0 bottom-0 shadow-[0_-6px_16px_-10px_rgb(0_0_0/0.15)]",
+          // While another field on the page has the keyboard, the bar steps
+          // out of its way instead of sticking over what's being typed.
+          !active && typingElsewhere && "hidden"
         )}
       >
         <div className="flex items-center gap-1">
           {/* CareUI's search field: InputGroup with a leading icon
               and, while searching, the filter button at its end. */}
-          <InputGroup className="bg-background min-w-0 flex-1">
+          <InputGroup
+            className={cn(
+              "bg-background min-w-0 flex-1",
+              !active && "border-primary"
+            )}
+          >
             {/* A plus while it's a bar to add from; a search glass once open. */}
-            <InputGroupAddon>
+            <InputGroupAddon className={cn(!active && "text-primary")}>
               {active ? (
                 <Search aria-hidden="true" />
               ) : (
@@ -2106,6 +2843,7 @@ export function MedicationRequestMobile({
             </InputGroupAddon>
             <InputGroupInput
               ref={where === "list" ? listSearchRef : undefined}
+              autoFocus={where === "card"}
               type="search"
               aria-label="Search medicine to add"
               placeholder={
@@ -2205,6 +2943,26 @@ export function MedicationRequestMobile({
                     </CommandGroup>
                   )
               )}
+              {catalogOffer && (
+                <CommandGroup>
+                  <CommandItem
+                    value="__search-catalog__"
+                    onSelect={() =>
+                      setFilters({
+                        ...filters,
+                        sources: new Set<MedicationSource>(["Catalog"]),
+                      })
+                    }
+                    className="text-primary data-selected:text-primary min-h-12 gap-3 px-2 text-base"
+                  >
+                    <Search
+                      aria-hidden="true"
+                      className="text-primary size-5"
+                    />
+                    {`Search catalog for “${search}”`}
+                  </CommandItem>
+                </CommandGroup>
+              )}
               {resultCount === 0 && (
                 <p
                   className="text-muted-foreground px-3 py-8 text-center text-sm"
@@ -2245,21 +3003,28 @@ export function MedicationRequestMobile({
     const medRequester = REQUESTERS.find(
       (person) => person.value === (medication.requester ?? requester)
     );
-    const authoredId = `${baseId}-authored-${medication.id}`;
     const detailsId = `${baseId}-details-${medication.id}`;
     const authoredText = medication.authoredOn
-      ? format(new Date(medication.authoredOn), "d MMM, h:mm a")
+      ? formatAuthoredOn(medication.authoredOn)
       : "";
 
     const doseFields = (dose: DoseLine, doseIndex: number) => {
       const target = { medId: medication.id, doseId: dose.id };
-      const { amount, unit } = parseDosage(dose.dosage);
-      const site = [dose.site, dose.method].filter(Boolean).join(" · ");
+      const { amount } = parseDosage(dose.dosage);
+      const hidden = dose.instructions.length - 2;
+      const administration = [
+        { label: "Route", value: dose.route },
+        { label: "Site", value: dose.site },
+        { label: "Method", value: dose.method },
+      ].filter((entry): entry is { label: string; value: string } =>
+        Boolean(entry.value)
+      );
       return (
         <>
           <SettingRow
             id={`${baseId}-dosage-${dose.id}`}
             label="Dose"
+            required
             value={
               amount && (
                 <span
@@ -2267,7 +3032,7 @@ export function MedicationRequestMobile({
                     /^\d+\/[1-9]\d*/.test(dose.dosage) && "diagonal-fractions"
                   )}
                 >
-                  {formatDosage(amount, unitLabel(unit))}
+                  {shortDosage(dose.dosage)}
                 </span>
               )
             }
@@ -2276,20 +3041,32 @@ export function MedicationRequestMobile({
           />
           <SettingRow
             id={`${baseId}-schedule-${dose.id}`}
-            label="Schedule"
+            label="Frequency"
+            required
             value={dose.schedule}
-            sub={
+            meaning={
               dose.schedule
                 ? SCHEDULE_DESCRIPTIONS.get(dose.schedule)
                 : undefined
             }
-            ariaLabel={`Schedule: ${
+            ariaLabel={`Frequency: ${
               dose.schedule
-                ? `${dose.schedule}, ${SCHEDULE_DESCRIPTIONS.get(dose.schedule)}`
+                ? `${dose.schedule}, ${SCHEDULE_DESCRIPTIONS.get(dose.schedule) ?? ""}`
                 : "not set"
             }. Change`}
             onClick={() => openDrawer({ kind: "schedule", ...target })}
           />
+          {dose.schedule === PRN_SCHEDULE && (
+            <SettingRow
+              id={`${baseId}-prn-${dose.id}`}
+              label="Reason for SOS"
+              value={dose.prnReason}
+              ariaLabel={`Reason for SOS${
+                tapering ? ` · Dose ${doseIndex + 1}` : ""
+              }: ${dose.prnReason ?? "none"}. Change`}
+              onClick={() => openDrawer({ kind: "prn", ...target })}
+            />
+          )}
           <SettingRow
             id={`${baseId}-duration-${dose.id}`}
             label="Duration"
@@ -2306,31 +3083,51 @@ export function MedicationRequestMobile({
               })
             }
           />
-          {dose.schedule === PRN_SCHEDULE && (
-            <SettingRow
-              id={`${baseId}-prn-${dose.id}`}
-              label="Reason for SOS"
-              value={
-                dose.prnReasons.length > 0 && listSummary(dose.prnReasons, 1)
-              }
-              ariaLabel={`Reason for SOS: ${dose.prnReasons.join(", ") || "none"}. Change`}
-              onClick={() => openDrawer({ kind: "prn", ...target })}
-            />
-          )}
           <SettingRow
             id={`${baseId}-instructions-${dose.id}`}
             label="Instructions"
-            value={
-              dose.instructions.length > 0 && listSummary(dose.instructions, 1)
+            below={
+              dose.instructions.length > 0 && (
+                <span className="flex flex-wrap gap-1">
+                  {dose.instructions.slice(0, 2).map((instruction) => (
+                    <Badge
+                      key={instruction}
+                      variant="pink"
+                      size="sm"
+                      className="max-w-full"
+                    >
+                      <span className="truncate">{instruction}</span>
+                    </Badge>
+                  ))}
+                  {hidden > 0 && (
+                    <Badge variant="neutral" size="sm">
+                      +{hidden} more
+                    </Badge>
+                  )}
+                </span>
+              )
             }
             ariaLabel={`Instructions: ${dose.instructions.join(", ") || "none"}. Change`}
             onClick={() => openDrawer({ kind: "instructions", ...target })}
           />
           <SettingRow
             id={`${baseId}-route-${dose.id}`}
-            label="Route"
-            value={dose.route}
-            sub={site || undefined}
+            label="Route, site & method"
+            // Route alone stays on one line; with a site or method, each
+            // is named on its own line under the label.
+            value={administration.length === 1 ? dose.route : undefined}
+            below={
+              administration.length > 1 && (
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
+                  {administration.map((entry) => (
+                    <React.Fragment key={entry.label}>
+                      <dt className="text-muted-foreground">{entry.label}</dt>
+                      <dd className="font-medium">{entry.value}</dd>
+                    </React.Fragment>
+                  ))}
+                </dl>
+              )
+            }
             ariaLabel={`Route ${dose.route}${dose.site ? `, site ${dose.site}` : ""}${dose.method ? `, method ${dose.method}` : ""}. Change`}
             onClick={() => openDrawer({ kind: "administration", ...target })}
           />
@@ -2344,19 +3141,20 @@ export function MedicationRequestMobile({
           inert={searchIn === "card"}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <div className="border-b px-1.5 pb-1">
+          {/* Buttons 8px from the card's edges. */}
+          <div className="@container border-b px-2 pb-1">
             <div className="flex items-center gap-0.5">
               <Button
                 type="button"
                 variant="ghost"
                 size="lg"
-                className="mr-auto"
+                className="mr-auto min-w-0 px-2"
                 onClick={closeCard}
               >
                 <ChevronLeft aria-hidden="true" data-icon="inline-start" />
-                All medicines
+                <span className="truncate">All medicines</span>
               </Button>
-              <span className="text-muted-foreground px-1 text-sm whitespace-nowrap tabular-nums">
+              <span className="text-muted-foreground px-1 text-sm whitespace-nowrap tabular-nums @max-xs:hidden">
                 {index + 1} of {medications.length}
               </span>
               <Button
@@ -2418,15 +3216,15 @@ export function MedicationRequestMobile({
             {/* Grid: dividers, fields and outline buttons run edge to edge of
                 the content; text and icons sit 4px in (px-1), so labels and
                 chevrons line up down the card. A taper indents its fields by
-                the step node (32px) plus its gap (12px). */}
-            <h3
+                the step node (26px) plus its gap (8px). */}
+            <DrawerTitle
               ref={cardTitleRef}
               id={titleId}
               tabIndex={-1}
-              className="px-1 text-[19px] leading-snug font-bold outline-none"
+              className="px-1 text-xl leading-snug font-bold outline-none"
             >
               {medicineTitle(medication.medicine)}
-            </h3>
+            </DrawerTitle>
             <div className="text-muted-foreground mt-1 mb-3 flex flex-wrap items-center gap-1.5 px-1 text-sm">
               <FormIcon aria-hidden="true" className="size-4" />
               {item && (
@@ -2439,83 +3237,93 @@ export function MedicationRequestMobile({
               )}
             </div>
 
-            {tapering ? (
+            {tapering && (
               // A taper reads top to bottom, the way it's written on paper:
-              // this dose, then the next. Only the step being edited opens.
+              // this dose, then the next. Only the dose being edited opens.
               <ol aria-label="Doses, taken in order">
                 {medication.doses.map((entry, entryIndex) => {
                   const open = entry.id === focusDoseId;
+                  const last = entryIndex === medication.doses.length - 1;
                   const headId = `${baseId}-dose-head-${entry.id}`;
                   const panelId = `${baseId}-dose-panel-${entry.id}`;
                   return (
-                    <li key={entry.id} className="relative">
+                    <li
+                      key={entry.id}
+                      className={cn("relative", last ? "pb-1" : "pb-2")}
+                    >
+                      {/* The line between the numbers ends at the last. */}
                       <span
                         aria-hidden="true"
                         className={cn(
-                          "bg-border absolute left-5 w-px -translate-x-1/2",
-                          entryIndex === 0 ? "top-7" : "top-0",
-                          "bottom-0"
+                          "bg-border absolute left-[17px] w-px -translate-x-1/2",
+                          entryIndex === 0 ? "top-5.5" : "top-0",
+                          last ? "h-5.5" : "bottom-0"
                         )}
                       />
-                      <button
-                        type="button"
-                        id={headId}
-                        aria-expanded={open}
-                        aria-controls={open ? panelId : undefined}
-                        aria-label={`Dose ${entryIndex + 1}: ${describeDose(entry)}`}
-                        onClick={() => {
-                          setFocusDoseId(open ? null : entry.id);
-                          // Closing a step above shifts this one up.
-                          focusById(headId);
-                        }}
-                        className="focus-visible:ring-ring/50 active:bg-muted/60 flex min-h-14 w-full items-start gap-3 rounded-lg px-1 py-3 text-left outline-none focus-visible:ring-3"
+                      <Item
+                        asChild
+                        size="sm"
+                        className="active:bg-muted/60 min-h-12 flex-nowrap items-start gap-2 rounded-lg border-0 px-1 py-2.5 text-left"
                       >
-                        <span
-                          className={cn(
-                            "relative grid size-8 shrink-0 place-items-center rounded-full border text-sm font-semibold tabular-nums",
-                            open
-                              ? "border-primary bg-primary text-primary-foreground"
-                              : "bg-background text-muted-foreground"
-                          )}
+                        <button
+                          type="button"
+                          id={headId}
+                          aria-expanded={open}
+                          aria-controls={open ? panelId : undefined}
+                          aria-label={`Dose ${entryIndex + 1}: ${describeDose(entry)}`}
+                          onClick={() => {
+                            setFocusDoseId(open ? null : entry.id);
+                            // Closing a dose above shifts this one up.
+                            focusById(headId);
+                          }}
                         >
-                          {entryIndex + 1}
-                        </span>
-                        <span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
-                          <span className="text-base leading-6 font-semibold">
-                            {entryIndex === 0
-                              ? "Dose 1"
-                              : `Then dose ${entryIndex + 1}`}
+                          <span
+                            className={cn(
+                              "relative grid size-6.5 shrink-0 place-items-center rounded-full border text-xs tabular-nums",
+                              open
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "bg-background text-muted-foreground"
+                            )}
+                          >
+                            {entryIndex + 1}
                           </span>
-                          {!open && (
-                            <span className="text-muted-foreground text-sm tabular-nums">
-                              <DoseSummary dose={entry} />
-                            </span>
-                          )}
-                        </span>
-                        <ChevronDown
-                          aria-hidden="true"
-                          className={cn(
-                            "text-muted-foreground mt-1.5 size-5 shrink-0 transition-transform motion-reduce:transition-none",
-                            open && "rotate-180"
-                          )}
-                        />
-                      </button>
+                          <ItemContent className="min-w-0 gap-0.5">
+                            <ItemTitle className="text-base leading-6.5 font-semibold">
+                              {entryIndex === 0
+                                ? "Dose 1"
+                                : `Then dose ${entryIndex + 1}`}
+                            </ItemTitle>
+                            {!open && (
+                              <ItemDescription className="line-clamp-none tabular-nums">
+                                <DoseSummary dose={entry} />
+                              </ItemDescription>
+                            )}
+                          </ItemContent>
+                          <ChevronDown
+                            aria-hidden="true"
+                            className={cn(
+                              "text-muted-foreground mt-0.75 size-5 shrink-0 transition-transform motion-reduce:transition-none",
+                              open && "rotate-180"
+                            )}
+                          />
+                        </button>
+                      </Item>
                       {open && (
                         <div
                           id={panelId}
                           role="group"
                           aria-labelledby={headId}
-                          className="pb-3 pl-11"
+                          className="ps-8.5"
                         >
                           {doseFields(entry, entryIndex)}
-                          {/* Right-aligned, away from the step's toggle above
-                              and from "Add dose", which sits left below. */}
-                          <div className="flex justify-end border-t pt-2">
+                          {/* A quiet remove right under the dose's fields,
+                              at the end, away from "Add dose" below. */}
+                          <div className="flex justify-end border-t pt-1">
                             <Button
                               type="button"
                               variant="ghost"
                               size="lg"
-                              className="text-destructive hover:text-destructive -mr-1.5 no-underline"
+                              className="text-destructive hover:text-destructive -me-1.5 no-underline"
                               onClick={() => removeDose(medication, entry.id)}
                             >
                               <Trash2 aria-hidden="true" />
@@ -2527,51 +3335,33 @@ export function MedicationRequestMobile({
                     </li>
                   );
                 })}
-                {/* The open slot at the end of the line: the next step. */}
-                <li className="relative flex items-center gap-2 px-1 pt-4">
-                  <span
-                    aria-hidden="true"
-                    className="bg-border absolute top-0 left-5 h-[38px] w-px -translate-x-1/2"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="bg-background border-stronger-border relative size-8 shrink-0 rounded-full border border-dashed"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="lg"
-                    onClick={() => addDose(medication)}
-                  >
-                    <Plus aria-hidden="true" data-icon="inline-start" />
-                    Add dose {medication.doses.length + 1}
-                  </Button>
-                </li>
               </ol>
-            ) : (
-              <>
-                {doseFields(medication.doses[0], 0)}
-                <div className="border-t pt-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="lg"
-                    onClick={() => addDose(medication)}
-                  >
-                    <Plus aria-hidden="true" data-icon="inline-start" />
-                    Add another dose
-                  </Button>
-                </div>
-              </>
             )}
+            {!tapering && doseFields(medication.doses[0], 0)}
+            {/* A border closes the doses; adding the next is a full-width
+                button under it. */}
+            <div className="border-t pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                className="w-full"
+                onClick={() => addDose(medication)}
+              >
+                <Plus aria-hidden="true" data-icon="inline-start" />
+                {tapering
+                  ? `Add dose ${medication.doses.length + 1}`
+                  : "Add dose (taper or titrate)"}
+              </Button>
+            </div>
 
-            <div className="mt-6">
-              <Label
+            <Field className="mt-6 gap-1.5">
+              <FieldLabel
                 htmlFor={`${baseId}-note-${medication.id}`}
-                className="text-muted-foreground mb-1.5 px-1 text-sm font-normal"
+                className="px-1"
               >
                 Note
-              </Label>
+              </FieldLabel>
               <Textarea
                 id={`${baseId}-note-${medication.id}`}
                 className="bg-background min-h-21 text-base md:text-base"
@@ -2584,68 +3374,71 @@ export function MedicationRequestMobile({
                   }))
                 }
               />
-            </div>
+            </Field>
 
             {/* Rarely changed: one summary row until asked for. */}
             <div className="mt-6 border-b">
-              <button
-                type="button"
-                aria-expanded={detailsOpen}
-                aria-controls={detailsOpen ? detailsId : undefined}
-                onClick={() => {
-                  setDetailsOpen(!detailsOpen);
-                  // The rows open below the fold; bring them up.
-                  if (!detailsOpen) {
-                    requestAnimationFrame(() =>
-                      document
-                        .getElementById(detailsId)
-                        ?.scrollIntoView({ block: "nearest" })
-                    );
-                  }
-                }}
-                className="focus-visible:ring-ring/50 active:bg-muted/60 flex min-h-16 w-full items-center gap-3 border-t px-1 py-3 text-left outline-none focus-visible:ring-3"
+              <Item
+                asChild
+                size="sm"
+                className="active:bg-muted/60 min-h-16 flex-nowrap gap-3 rounded-none border-0 border-t px-1 py-3 text-left"
               >
-                {/* A section to open, not a field: its name, then a preview.
-                    "Order" is the default intent, so only another is named. */}
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-base font-medium">Order details</span>
-                  {!detailsOpen && (
-                    <span className="text-muted-foreground text-sm">
-                      {[
-                        medication.intent !== "Order" ? medication.intent : "",
-                        medRequester?.name,
-                        authoredText,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  )}
-                </span>
-                <ChevronDown
-                  aria-hidden="true"
-                  className={cn(
-                    "text-muted-foreground size-5 shrink-0 transition-transform motion-reduce:transition-none",
-                    detailsOpen && "rotate-180"
-                  )}
-                />
-              </button>
+                <button
+                  type="button"
+                  aria-expanded={detailsOpen}
+                  aria-controls={detailsOpen ? detailsId : undefined}
+                  onClick={() => {
+                    setDetailsOpen(!detailsOpen);
+                    // The rows open below the fold; bring them up.
+                    if (!detailsOpen) {
+                      requestAnimationFrame(() =>
+                        document
+                          .getElementById(detailsId)
+                          ?.scrollIntoView({ block: "nearest" })
+                      );
+                    }
+                  }}
+                >
+                  {/* A section to open, not a field: its name, then a
+                      preview. "Order" is the default intent, so only another
+                      is named. */}
+                  <ItemContent className="min-w-0 gap-0.5">
+                    <ItemTitle className="text-base">Order details</ItemTitle>
+                    {!detailsOpen && (
+                      <ItemDescription className="line-clamp-none">
+                        {[
+                          medRequester?.name,
+                          authoredText,
+                          medication.intent !== "Order"
+                            ? medication.intent
+                            : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </ItemDescription>
+                    )}
+                  </ItemContent>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn(
+                      "text-muted-foreground size-5 shrink-0 transition-transform motion-reduce:transition-none",
+                      detailsOpen && "rotate-180"
+                    )}
+                  />
+                </button>
+              </Item>
               {detailsOpen && (
                 <div id={detailsId}>
-                  <SettingRow
-                    id={`${baseId}-intent-${medication.id}`}
-                    label="Intent"
-                    value={medication.intent}
-                    onClick={() =>
-                      openDrawer({ kind: "intent", medId: medication.id })
-                    }
-                  />
                   <SettingRow
                     id={`${baseId}-requester-${medication.id}`}
                     label="Requester"
                     value={medRequester?.name}
-                    sub={
-                      medication.requester ? undefined : "Same as all entries"
+                    meaning={
+                      medication.requester || medications.length < 2
+                        ? undefined
+                        : "Same as all entries"
                     }
+                    ariaLabel={`Requester: ${medRequester?.name}. Change`}
                     onClick={() =>
                       openDrawer({
                         kind: "medication-requester",
@@ -2653,34 +3446,51 @@ export function MedicationRequestMobile({
                       })
                     }
                   />
-                  {/* Label above: beside it, a phone is too narrow for the
-                      date, the time and the picker icon. */}
-                  <div className="flex flex-col gap-1.5 border-t pt-3 pb-4">
-                    <Label
-                      htmlFor={authoredId}
-                      className="text-muted-foreground px-1 text-sm font-normal"
-                    >
-                      Authored on
-                    </Label>
-                    <Input
-                      id={authoredId}
-                      type="datetime-local"
-                      className="bg-background h-11 w-full text-base md:text-base"
-                      value={medication.authoredOn}
-                      onChange={(event) =>
-                        updateMedication(medication.id, (m) => ({
-                          ...m,
-                          authoredOn: event.target.value,
-                        }))
-                      }
-                    />
-                  </div>
+                  <SettingRow
+                    id={`${baseId}-authored-${medication.id}`}
+                    label="Authored on"
+                    value={authoredText}
+                    ariaLabel={`Authored on: ${authoredText}. Change`}
+                    onClick={() =>
+                      openDrawer({ kind: "authored-on", medId: medication.id })
+                    }
+                  />
+                  <SettingRow
+                    id={`${baseId}-intent-${medication.id}`}
+                    label="Intent"
+                    value={medication.intent}
+                    ariaLabel={`Intent: ${medication.intent}. Change`}
+                    onClick={() =>
+                      openDrawer({ kind: "intent", medId: medication.id })
+                    }
+                  />
                 </div>
               )}
             </div>
           </div>
         </div>
-        {/* "Add another medicine" stays pinned to the card's bottom. */}
+        {/* Pinned under the card: add the next medicine, or finish. Done
+            closes the card like swiping down; edits are already kept. */}
+        {searchIn !== "card" && (
+          <div className="bg-soft-background grid shrink-0 grid-cols-2 gap-2 border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+            <Button
+              type="button"
+              variant="outline"
+              size="xl"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setQuery("");
+                setSearchIn("card");
+              }}
+            >
+              <Plus aria-hidden="true" data-icon="inline-start" />
+              Add another
+            </Button>
+            <Button type="button" size="xl" onClick={closeCard}>
+              Done
+            </Button>
+          </div>
+        )}
         {renderSearch("card")}
         {/* Pickers opened from the card stack on top of its drawer. */}
         {pickerDrawer}
@@ -2744,7 +3554,16 @@ export function MedicationRequestMobile({
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
           inert={searchIn === "list"}
-          className="absolute inset-0 overflow-y-auto overscroll-contain px-3 pt-4 pb-28"
+          className={cn(
+            "absolute inset-0 overflow-y-auto overscroll-contain px-3 pt-4",
+            typingElsewhere ? "pb-4" : "pb-28"
+          )}
+          onFocusCapture={(event) => {
+            if (event.target.matches("input, textarea")) {
+              setTypingElsewhere(true);
+            }
+          }}
+          onBlurCapture={() => setTypingElsewhere(false)}
         >
           {count === 0 ? (
             <Empty className="py-10">
@@ -2786,21 +3605,20 @@ export function MedicationRequestMobile({
               </p>
 
               <div className="bg-card mt-4 rounded-2xl border px-3 shadow-xs [&>*:first-child]:border-t-0">
-                <SettingRow
-                  id={`${baseId}-requester`}
-                  label="Requester"
-                  value={activeRequester && requesterLabel(activeRequester)}
-                  sub="For all entries"
-                  ariaLabel={`Requester for all entries: ${activeRequester?.name}. Change`}
-                  onClick={() => openDrawer({ kind: "requester" })}
-                />
-                <div className="border-t px-1 pt-3 pb-3">
-                  <Label
-                    htmlFor={`${baseId}-request-note`}
-                    className="text-muted-foreground mb-1.5 text-sm font-normal"
-                  >
+                {/* One medicine names its requester on its card. */}
+                {count > 1 && (
+                  <SettingRow
+                    id={`${baseId}-requester`}
+                    label="Requester for all entries"
+                    value={activeRequester && requesterLabel(activeRequester)}
+                    ariaLabel={`Requester for all entries: ${activeRequester?.name}. Change`}
+                    onClick={() => openDrawer({ kind: "requester" })}
+                  />
+                )}
+                <Field className="gap-1.5 border-t px-1 pt-3 pb-3">
+                  <FieldLabel htmlFor={`${baseId}-request-note`}>
                     Note for the whole request
-                  </Label>
+                  </FieldLabel>
                   <Textarea
                     id={`${baseId}-request-note`}
                     className="bg-background min-h-16 text-base md:text-base"
@@ -2808,7 +3626,7 @@ export function MedicationRequestMobile({
                     value={requestNote}
                     onChange={(event) => setRequestNote(event.target.value)}
                   />
-                </div>
+                </Field>
               </div>
             </>
           )}

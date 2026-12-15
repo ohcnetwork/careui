@@ -224,6 +224,77 @@ export const selectDoc: ComponentDoc = {
         )
       ),
     },
+    {
+      name: "With Descriptions",
+      description:
+        "Options with a line under the label saying what each means. The trigger shows only the label.",
+      code: `<div className="grid w-full max-w-sm items-center gap-1.5">
+  <Label htmlFor="verification">Verification</Label>
+  <Select defaultValue="confirmed">
+    <SelectTrigger id="verification">
+      <SelectValue />
+    </SelectTrigger>
+    <SelectContent>
+      <SelectItem value="confirmed" description="Enough evidence to be sure">
+        Confirmed
+      </SelectItem>
+      <SelectItem value="provisional" description="Tentative, still being assessed">
+        Provisional
+      </SelectItem>
+      <SelectItem value="differential" description="One of several being considered">
+        Differential
+      </SelectItem>
+      <SelectItem value="unconfirmed" description="Not enough evidence yet">
+        Unconfirmed
+      </SelectItem>
+      <SelectItem value="refuted" description="Ruled out by evidence">
+        Refuted
+      </SelectItem>
+    </SelectContent>
+  </Select>
+</div>`,
+      preview: React.createElement(
+        "div",
+        { className: "grid w-full max-w-sm items-center gap-1.5" },
+        React.createElement(Label, { htmlFor: "verification" }, "Verification"),
+        React.createElement(
+          Select,
+          { defaultValue: "confirmed" },
+          React.createElement(
+            SelectTrigger,
+            { id: "verification" },
+            React.createElement(SelectValue, {})
+          ),
+          React.createElement(
+            SelectContent,
+            {},
+            ...(
+              [
+                ["confirmed", "Confirmed", "Enough evidence to be sure"],
+                [
+                  "provisional",
+                  "Provisional",
+                  "Tentative, still being assessed",
+                ],
+                [
+                  "differential",
+                  "Differential",
+                  "One of several being considered",
+                ],
+                ["unconfirmed", "Unconfirmed", "Not enough evidence yet"],
+                ["refuted", "Refuted", "Ruled out by evidence"],
+              ] as const
+            ).map(([value, label, description]) =>
+              React.createElement(
+                SelectItem,
+                { key: value, value, description },
+                label
+              )
+            )
+          )
+        )
+      ),
+    },
   ],
   props: [
     {

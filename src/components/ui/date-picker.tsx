@@ -76,7 +76,7 @@ function DatePicker({
           data-empty={!selected}
           disabled={disabled}
           className={cn(
-            "data-[empty=true]:text-muted-foreground w-full justify-between font-normal",
+            "data-[empty=true]:text-placeholder-foreground w-full justify-between font-normal",
             className
           )}
         >
@@ -150,7 +150,7 @@ function DatePickerRange({
           data-empty={!selected?.from}
           disabled={disabled}
           className={cn(
-            "data-[empty=true]:text-muted-foreground w-full justify-start gap-2 px-2.5 font-normal",
+            "data-[empty=true]:text-placeholder-foreground w-full justify-start gap-2 px-2.5 font-normal",
             className
           )}
         >

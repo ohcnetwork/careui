@@ -50,7 +50,7 @@ export function Highlight({
   );
 }
 
-/** Past diagnoses with an Add button, or "In list" once added. */
+/** Past diagnoses with an Add button, or "Already added" once added. */
 export function HistoryList({
   history,
   listedCodes,
@@ -118,7 +118,7 @@ export function HistoryList({
             <ItemActions>
               {inList ? (
                 <Badge variant="neutral" size={touch ? "md" : "sm"}>
-                  In list
+                  Already added
                 </Badge>
               ) : (
                 <Button

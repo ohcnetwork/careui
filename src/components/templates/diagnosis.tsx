@@ -245,6 +245,7 @@ function createInitialData(): DiagnosisEntry[] {
       id: "dx-adenosine",
       code: byCode("D81.32"),
       existing: true,
+      saved: true,
       onsetDate: "2026-12-02",
       clinicalStatus: "recurrence",
       severity: "moderate",
@@ -315,8 +316,8 @@ export function DiagnosisTemplate() {
         <p className="text-muted-foreground text-sm">
           Keyboard: <kbd>⌘⇧D</kbd> or <kbd>/</kbd> to search, <kbd>⌥↑</kbd>{" "}
           <kbd>⌥↓</kbd> to move between rows, a letter on a closed select to
-          pick without opening, <kbd>⌥⌫</kbd> to remove and <kbd>⌘Z</kbd> to
-          undo.
+          pick without opening, <kbd>⌥⌫</kbd> to remove a new diagnosis (or mark
+          a saved one entered in error) and <kbd>⌘Z</kbd> to undo a remove.
         </p>
       </section>
 
