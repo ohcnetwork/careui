@@ -1524,9 +1524,9 @@ export function DrawerSnapPointsDemo() {
   props: [
     {
       name: "height",
-      type: '"auto" | "fixed" | "child"',
+      type: '"auto" | "fixed" | "child" | "full"',
       description:
-        "DrawerContent height for vertical drawers. Fixed uses 80dvh capped at 36rem; child uses 70dvh capped at 32rem. Both grow into the keyboard inset within the safe viewport.",
+        "DrawerContent height for vertical drawers. Choose by task: auto fits short content (actions, confirmations); fixed (80dvh, max 36rem) is for search and pickers; child (70dvh, max 32rem) is for a drawer opened on a drawer; full (viewport minus 1rem) is for a main work surface. Fixed and child grow into the keyboard inset within the safe viewport. Use this prop instead of a height className such as h-dvh.",
       default: '"auto"',
     },
     {
