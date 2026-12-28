@@ -22,7 +22,7 @@ const alertVariants = cva(
       variant: {
         default: "bg-card text-card-foreground",
         destructive:
-          "bg-card text-destructive [&_[data-slot=alert-description]]:text-destructive/90",
+          "bg-card text-destructive [&_[data-slot=alert-description]]:text-destructive-muted-foreground",
         info: "bg-blue-50 text-blue-900 border-blue-200 dark:bg-blue-950 dark:text-blue-50 dark:border-blue-800 [&_[data-slot=alert-description]]:text-blue-900/80 dark:[&_[data-slot=alert-description]]:text-blue-50/80",
         success:
           "bg-emerald-50 text-emerald-900 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-50 dark:border-emerald-800 [&_[data-slot=alert-description]]:text-emerald-900/80 dark:[&_[data-slot=alert-description]]:text-emerald-50/80",
