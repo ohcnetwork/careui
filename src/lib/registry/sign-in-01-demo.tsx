@@ -569,7 +569,7 @@ function PasswordResetForm({
           </FieldDescription>
           <Button
             type="button"
-            variant="link"
+            variant="tertiary"
             onClick={() => changeMethod("phone")}
           >
             Reset using phone number

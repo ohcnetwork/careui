@@ -225,7 +225,7 @@ export function DateRangePanel({
             ref={captionRef}
             type="button"
             variant="ghost"
-            className="min-w-0 shrink px-2 text-base no-underline"
+            className="min-w-0 shrink px-2 text-base"
             aria-expanded={view !== "days"}
             aria-controls={`${id}-calendar`}
             onClick={() => {
@@ -292,7 +292,6 @@ export function DateRangePanel({
                     type="button"
                     variant={shown ? "default" : "ghost"}
                     aria-pressed={shown}
-                    className="no-underline"
                     disabled={
                       option < FIRST_MONTH.getFullYear() ||
                       option > todayDate.getFullYear()
@@ -318,7 +317,6 @@ export function DateRangePanel({
                     type="button"
                     variant={shown ? "default" : "ghost"}
                     aria-pressed={shown}
-                    className="no-underline"
                     disabled={date < FIRST_MONTH || date > lastMonth}
                     onClick={() => {
                       showDate(date);

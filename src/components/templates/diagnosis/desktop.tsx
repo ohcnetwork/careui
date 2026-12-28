@@ -979,7 +979,6 @@ function RowActions({ entry }: { entry: DiagnosisEntry }) {
           // A saved diagnosis already marked has nothing left to do here.
           disabled={saved && isEnteredInError(entry)}
           aria-label={`Actions for ${entry.code.display}`}
-          className="no-underline"
         >
           <MoreHorizontal aria-hidden="true" />
         </Button>

@@ -179,7 +179,7 @@ function JumpCalendar({
           type="button"
           variant="ghost"
           size="sm"
-          className="min-w-0 shrink px-2 no-underline"
+          className="min-w-0 shrink px-2"
           aria-expanded={view !== "days"}
           aria-controls={`${id}-calendar`}
           onClick={() => {
@@ -832,7 +832,7 @@ export function DatePresetList(
       <Button
         type="button"
         variant="ghost"
-        className="h-12 justify-start gap-3 px-3 text-base no-underline"
+        className="h-12 justify-start gap-3 px-3 text-base"
         onClick={onOther}
       >
         <CalendarDays aria-hidden="true" className="size-5" />

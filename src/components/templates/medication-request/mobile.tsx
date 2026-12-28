@@ -499,7 +499,7 @@ function DrawerHead({
             type="button"
             variant="ghost"
             size="icon"
-            className="-ms-2 no-underline"
+            className="-ms-2"
             aria-label={backLabel}
             onClick={onBack}
           >
@@ -530,7 +530,7 @@ function NavRow({
     <Button
       type="button"
       variant="ghost"
-      className="h-auto min-h-12 justify-start gap-3 px-2 py-2 text-base no-underline"
+      className="h-auto min-h-12 justify-start gap-3 px-2 py-2 text-base"
       aria-label={detail ? `${label}: ${detail}` : undefined}
       onClick={onClick}
     >
@@ -599,7 +599,7 @@ function PickFooter({
           size="lg"
           focusableWhenDisabled
           disabled={clearDisabled ?? count === 0}
-          className="text-muted-foreground no-underline aria-disabled:pointer-events-none aria-disabled:opacity-50"
+          className="text-muted-foreground aria-disabled:pointer-events-none aria-disabled:opacity-50"
           onClick={onClear}
         >
           Clear
@@ -740,7 +740,7 @@ function MultiPick({
                     size="icon-lg"
                     aria-label={`${starred ? "Unstar" : "Star"}: ${item}`}
                     aria-pressed={starred}
-                    className="absolute end-0 top-1/2 -translate-y-1/2 no-underline"
+                    className="absolute end-0 top-1/2 -translate-y-1/2"
                     onClick={() => toggleFavorite(item)}
                   >
                     <Star
@@ -2056,7 +2056,7 @@ function SearchResult({
         size="icon-lg"
         aria-label={`${starred ? "Unstar" : "Star"}: ${item.title}`}
         aria-pressed={starred}
-        className="absolute end-1 top-1/2 -translate-y-1/2 no-underline"
+        className="absolute end-1 top-1/2 -translate-y-1/2"
         onPointerDown={(event) => event.preventDefault()}
         onClick={(event) => {
           event.stopPropagation();
@@ -3161,7 +3161,6 @@ export function MedicationRequestMobile({
                 type="button"
                 variant="ghost"
                 size="icon-lg"
-                className="no-underline"
                 aria-label="Previous medicine"
                 disabled={index === 0}
                 onClick={() => openCard(medications[index - 1].id)}
@@ -3172,7 +3171,6 @@ export function MedicationRequestMobile({
                 type="button"
                 variant="ghost"
                 size="icon-lg"
-                className="no-underline"
                 aria-label="Next medicine"
                 disabled={index === medications.length - 1}
                 onClick={() => openCard(medications[index + 1].id)}
@@ -3186,7 +3184,6 @@ export function MedicationRequestMobile({
                       type="button"
                       variant="ghost"
                       size="icon-lg"
-                      className="no-underline"
                       aria-label={`Actions for ${medicineTitle(medication.medicine)}`}
                     />
                   }
@@ -3323,7 +3320,7 @@ export function MedicationRequestMobile({
                               type="button"
                               variant="ghost"
                               size="lg"
-                              className="text-destructive hover:text-destructive -me-1.5 no-underline"
+                              className="text-destructive hover:text-destructive -me-1.5"
                               onClick={() => removeDose(medication, entry.id)}
                             >
                               <Trash2 aria-hidden="true" />
@@ -3511,7 +3508,6 @@ export function MedicationRequestMobile({
             type="button"
             variant="ghost"
             size="icon-lg"
-            className="no-underline"
             aria-label="Back to encounter"
             onClick={onBack}
           >

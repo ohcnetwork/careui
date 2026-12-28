@@ -167,7 +167,7 @@ function AppSidebarInner({ pinned, onMenuOpenChange }: { pinned: boolean; onMenu
           {mobile ? (
             <div>
               {encounterTypes.map((encounterType) => (
-                <Button key={encounterType} variant="ghost" className="focus:bg-accent focus:text-accent-foreground flex min-h-11 w-full justify-start rounded-sm px-2.5 py-1.5 text-sm font-normal no-underline" onClick={() => navigateToEncounter(encounterType)}>
+                <Button key={encounterType} variant="ghost" className="focus:bg-accent focus:text-accent-foreground flex min-h-11 w-full justify-start rounded-sm px-2.5 py-1.5 text-sm font-normal" onClick={() => navigateToEncounter(encounterType)}>
                   {encounterType}
                 </Button>
               ))}
@@ -180,7 +180,7 @@ function AppSidebarInner({ pinned, onMenuOpenChange }: { pinned: boolean; onMenu
             ))
           )}
           {mobile ? (
-            <Button variant="ghost" className="focus:bg-accent focus:text-accent-foreground mt-2 flex min-h-11 w-full justify-between rounded-sm border-t border-border px-2.5 py-1.5 text-sm font-normal no-underline" onClick={openDefaultSettings}>
+            <Button variant="ghost" className="focus:bg-accent focus:text-accent-foreground mt-2 flex min-h-11 w-full justify-between rounded-sm border-t border-border px-2.5 py-1.5 text-sm font-normal" onClick={openDefaultSettings}>
               Set Default
               <ArrowRight />
             </Button>

@@ -374,7 +374,7 @@ function ToothTile({
             variant="ghost"
             aria-pressed={selected}
             aria-label={`Tooth ${label}, ${info.name}${slot.tooth ? `, ${summary}` : ", not erupted"}${changed ? ", changed since last visit" : ""}`}
-            className="dc-tooth-select h-auto rounded-none p-0 no-underline shadow-none hover:bg-transparent md:h-auto md:p-0"
+            className="dc-tooth-select h-auto rounded-none p-0 shadow-none hover:bg-transparent md:h-auto md:p-0"
             onClick={onSelect}
           >
             <span className="dc-tooth-number">
