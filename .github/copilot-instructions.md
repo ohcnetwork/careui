@@ -37,6 +37,16 @@
 - If you add a new external dependency in a UI component, update `CONFIG.dependencyMap` in `scripts/generate-registry.ts`.
 - For user-facing install snippets, keep consistency with current docs patterns (repo uses `pnpm`; public snippets may include multi-manager CLI commands).
 
+## Drawer Heights
+- Set a bottom drawer's height with the `DrawerContent` `height` preset, chosen by task:
+  - `auto` (default): short content such as actions and confirmations. It fits its content, up to the viewport minus 6rem.
+  - `fixed`: search and picker sheets (`CommandDialog` uses it). It is 80dvh, at most 36rem, so it does not resize as results change.
+  - `child`: a drawer opened from another drawer. It is 70dvh, at most 32rem, so the parent still shows behind it.
+  - `full`: a main work surface, such as a long form or a dispense list. It is the viewport minus the safe area and 1rem.
+- `fixed` and `child` grow by `--drawer-keyboard-inset` while the on-screen keyboard is open, so the focused field and its results stay above the keyboard. This is the drawer's job, not the screen's.
+- Do not set a drawer height with `className` (for example `h-dvh` or `max-h-[...]`). The drawer then cannot account for the keyboard or the iOS safe area.
+- On desktop, pick a dialog or popover instead; the presets apply only to the vertical (`swipe-axis=y`) drawer.
+
 ## Integration Points
 - `src/components/dynamic-main-content.tsx` builds install commands and links to `https://careui.ohc.network`.
 - `src/lib/documentation.ts` and `src/lib/registry/*.tsx` define displayed docs and examples.
